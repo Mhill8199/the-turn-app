@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import CourseSearchField from './CourseSearchField';
-import { readHomeCourse } from '../utils/homeCourse';
+import { useHomeCourse } from '../utils/homeCourse';
 
 export default function RoundStart({ onConfirm }) {
-  const home = readHomeCourse();
+  const home = useHomeCourse();
   const [selected, setSelected] = useState(home);
+  useEffect(() => {
+    setSelected(home);
+  }, [home]);
 
   return (
     <div className="space-y-4 pb-4 text-white">
@@ -20,6 +23,7 @@ export default function RoundStart({ onConfirm }) {
         <CourseSearchField
           selected={selected}
           onSelect={setSelected}
+          onPlay={(course) => onConfirm?.(course)}
           placeholder="Select a Golf Course..."
         />
         <button

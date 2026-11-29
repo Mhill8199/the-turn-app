@@ -211,9 +211,17 @@ function Ring({ label, value, color = '#10B981' }) {
   );
 }
 
-export default function HomeHub({ roundInProgress = false, courseName = '', homeCourse = null, onPlayRound, onOpenAccount, onSetHome }) {
+export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse }) {
   const { user, profile } = useAuth();
+  const homeCourse = useHomeCourse();
+  const [homeOpen, setHomeOpen] = useState(false);
+  const [homeToast, setHomeToast] = useState('');
   const [roundsOpen, setRoundsOpen] = useState(false);
+  useEffect(() => {
+    if (!homeToast) return undefined;
+    const timer = setTimeout(() => setHomeToast(''), 2400);
+    return () => clearTimeout(timer);
+  }, [homeToast]);
   const rounds = useMemo(() => collectRounds(), []);
   const fullRounds = rounds.filter((round) => round.holes === 18);
   const average = fullRounds.length
@@ -290,7 +298,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', home
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={onSetHome}
+              onClick={() => setHomeOpen(true)}
               className="num-display inline-flex min-h-[44px] items-center rounded-full border border-[#D4AF37] bg-[#131715] px-3 text-xs text-[#D4AF37] active:scale-[0.98]"
             >
               {homeCourse?.name || 'Set Home Course'}
@@ -458,6 +466,41 @@ export default function HomeHub({ roundInProgress = false, courseName = '', home
       <footer className="pt-1">
         <VeteranOwnedBadge />
       </footer>
+      {homeToast ? (
+        <div className="fixed bottom-24 left-1/2 z-50 w-[min(24rem,calc(100%-2rem))] -translate-x-1/2 rounded-full border border-[#D4AF37] bg-[#131715] px-4 py-3 text-center text-sm text-[#D4AF37]" role="status">
+          {homeToast}
+        </div>
+      ) : null}
+      {homeOpen ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={() => setHomeOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose Home Course"
+            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#131715] p-4 text-white"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Choose Home Course</h2>
+              <button type="button" onClick={() => setHomeOpen(false)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center" aria-label="Close home course">
+                <X size={18} />
+              </button>
+            </div>
+            <CourseSearchField
+              mode="select-home"
+              placeholder="Select a Golf Course..."
+              onHomeSaved={(course) => {
+                setHomeToast(`${course?.name || 'Home course'} saved`);
+                setHomeOpen(false);
+              }}
+              onPlay={(course) => {
+                setHomeOpen(false);
+                onPlayCourse?.(course);
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

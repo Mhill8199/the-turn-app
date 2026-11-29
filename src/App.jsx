@@ -496,7 +496,7 @@ const handleStartCheckout = async () => {
               beginRound(course?.name || course?.id ? course : { id: session?.courseId, name: savedCourseName || 'Saved course' });
             }}
             onOpenAccount={() => goTo('account')}
-            onSetHome={() => goTo('courses')}
+            onPlayCourse={(course) => beginRound(course)}
           />
         )}
         {!isRoundActive && activeTab === 'play' && (
