@@ -1,32 +1,20 @@
 ﻿@import "tailwindcss";
 
-:root {
-  --bg-canvas: #F6F5F0;
-  --bg-surface: #FFFFFF;
-  --bg-elevated: #ECEAE2;
-  /* Daylight borders stay readable through polarized sunglasses. */
-  --border-subtle: rgba(20, 24, 22, 0.72);
-  --text-primary: #141816;
-  --text-secondary: #555E59;
-  /* #10B981 fails WCAG on white (~2.5:1). Keep a darker emerald for text and white-on-fill buttons. */
-  --accent-emerald: #12724A;
-  --accent-emerald-fill: #10B981;
-  --accent-gold: #9E7B34;
-  --accent-gold-pro: #D4AF37;
-}
-
+:root,
 .dark {
-  --bg-canvas: #0E110F;
-  --bg-surface: #161B18;
-  --bg-elevated: #1F2622;
-  --border-subtle: #2B352F;
-  --text-primary: #F3F4F1;
+  --bg-canvas: #060807;
+  --bg-surface: #121514;
+  --bg-elevated: #121514;
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --text-primary: #F4F7F5;
   --text-secondary: #97A39C;
-  /* #10B981 clears the dark canvas. Fills and icons use the same stop. */
   --accent-emerald: #10B981;
   --accent-emerald-fill: #10B981;
   --accent-gold: #C8A96A;
   --accent-gold-pro: #D4AF37;
+  --sg-emerald: #10B981;
+  --sg-yellow: #FACC15;
+  --sg-coral: #EF4444;
 }
 
 body {
@@ -37,9 +25,12 @@ body {
 }
 
 .tabular-nums,
+.num-display,
 [data-numeric],
 [data-numeric] * {
   font-variant-numeric: tabular-nums lining-nums;
+  font-stretch: condensed;
+  letter-spacing: -0.03em;
 }
 
 /* Light theme only: ThemeContext adds .dark on documentElement. */

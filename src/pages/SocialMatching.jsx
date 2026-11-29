@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, MapPin, Users, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import VerificationBadge, { resolveVerification } from '../components/VerificationBadge';
 import { haversineMeters } from '../utils/globalCourseCatalog';
 import { formatTeeTime, formatTripDate } from '../utils/tripQueue';
 
@@ -149,6 +150,100 @@ function activityCourse(row) {
   return course ? String(course) : '';
 }
 
+function localRoundActivity() {
+  try {
+    const scores = JSON.parse(localStorage.getItem('the-turn-scores-v2') || '{}');
+    const custom = JSON.parse(localStorage.getItem('the-turn-custom-courses') || '[]');
+    const selected = JSON.parse(localStorage.getItem('the-turn-selected-course') || 'null');
+    const pool = Array.isArray(custom) ? [...custom] : [];
+    if (selected?.id) pool.push(selected);
+    const rows = [];
+    for (const [courseId, holeMap] of Object.entries(scores || {})) {
+      if (!holeMap || typeof holeMap !== 'object') continue;
+      const course = pool.find((item) => String(item?.id) === String(courseId));
+      const numbers = Object.keys(holeMap).map(Number).filter((value) => Number.isFinite(value));
+      if (!numbers.length) continue;
+      let strokes = 0;
+      let putts = 0;
+      let puttKnown = 0;
+      let girHits = 0;
+      let girKnown = 0;
+      let firHits = 0;
+      let firEligible = 0;
+      for (const number of numbers) {
+        const entry = holeMap[number] ?? holeMap[String(number)];
+        const par = Number(course?.holes?.find((hole) => hole.number === number)?.par) || 4;
+        const shot = typeof entry === 'number' ? entry : Number(entry?.strokes);
+        if (!Number.isFinite(shot)) continue;
+        strokes += shot;
+        const putt = typeof entry === 'number' ? null : Number(entry?.putts);
+        if (Number.isFinite(putt)) {
+          putts += putt;
+          puttKnown += 1;
+          const gir = entry?.gir != null ? Boolean(entry.gir) : shot - putt <= par - 2;
+          girKnown += 1;
+          if (gir) girHits += 1;
+        }
+        if (par > 3) {
+          firEligible += 1;
+          if (entry?.fir === 'hit' || entry?.fir === true) firHits += 1;
+        }
+      }
+      rows.push({
+        id: `local-${courseId}`,
+        course_name: course?.name || 'Saved course',
+        strokes,
+        putts: puttKnown ? putts : null,
+        fwy_pct: firEligible ? Math.round((firHits / firEligible) * 100) : null,
+        gir_pct: girKnown ? Math.round((girHits / girKnown) * 100) : null,
+        source: 'local',
+      });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+function statText(row, keys, suffix = '%') {
+  const raw = firstField(row, keys);
+  const value = Number(raw);
+  if (raw == null || raw === '' || !Number.isFinite(value)) return '\u2014';
+  return `${Math.round(value)}${suffix}`;
+}
+
+function SgStrip({ row }) {
+  const parts = [
+    ['D', ['sg_driving', 'sg_drive', 'driving_sg']],
+    ['A', ['sg_approach', 'sg_app', 'approach_sg']],
+    ['S', ['sg_short', 'sg_short_game', 'short_sg']],
+    ['P', ['sg_putting', 'sg_putt', 'putting_sg']],
+  ];
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {parts.map(([label, keys]) => {
+        const raw = firstField(row, keys);
+        const value = Number(raw);
+        const known = raw != null && raw !== '' && Number.isFinite(value);
+        const color = !known ? 'rgba(255,255,255,0.18)' : value > 0.05 ? '#10B981' : value < -0.05 ? '#EF4444' : '#FACC15';
+        const width = known ? Math.min(100, Math.abs(value) * 40) : 0;
+        const text = !known ? '\u2014' : `${value > 0 ? '+' : ''}${value}`;
+        return (
+          <div key={label}>
+            <div className="flex items-center justify-between text-[10px] text-white/60">
+              <span>{label}</span>
+              <span className="num-display">{text}</span>
+            </div>
+            <div className="mt-1 h-1.5 rounded-full bg-white/10">
+              <div className="h-1.5 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 async function readRemoteLobbies() {
   const { data, error } = await supabase.from('round_lobbies').select('*').limit(100);
   if (error) return null;
@@ -159,7 +254,7 @@ async function readRemoteLobbies() {
   };
 }
 
-export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' }) {
+export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', onViewChange }) {
   const { user } = useAuth();
   const [panel, setPanel] = useState(initialPanel === 'feed' ? 'feed' : 'tees');
   const [store, setStore] = useState(() => readStore());
@@ -213,7 +308,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
         .select('*')
         .limit(40);
       if (error) {
-        setFeed([]);
+        setFeed(localRoundActivity());
       } else {
         const rows = Array.isArray(data) ? data : [];
         rows.sort((a, b) => {
@@ -224,7 +319,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
         setFeed(rows);
       }
     } catch {
-      setFeed([]);
+      setFeed(localRoundActivity());
     } finally {
       setFeedReady(true);
     }
@@ -472,6 +567,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
     const name = activityName(row);
     const course = activityCourse(row);
     setPanel('tees');
+    onViewChange?.('tees');
     setDraft((current) => ({
       ...current,
       course_name: course || current.course_name,
@@ -484,36 +580,28 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
 
   return (
     <div className="space-y-4 pb-4">
-      <div className="rounded-3xl border p-4 space-y-2" style={{ backgroundColor: '#0B0D0C', borderColor: 'rgba(212, 175, 55, 0.45)', color: '#F8F7F4' }}>
-        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>Social & Match</div>
-        <h1 className="text-lg font-semibold">Find playing partners</h1>
-        <p className="text-sm text-white/70">Post an open tee time or claim a foursome seat with a TURN- seat code.</p>
+      <div>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Social</p>
+        <h1 className="text-2xl font-bold tracking-tight">Foursome</h1>
       </div>
-
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex border-b border-white/10" role="tablist">
         <button
           type="button"
-          onClick={() => setPanel('tees')}
-          className="min-h-[44px] rounded-2xl text-sm font-semibold"
-          style={{
-            backgroundColor: panel === 'tees' ? '#10B981' : '#0B0D0C',
-            color: panel === 'tees' ? '#0B0D0C' : '#F8F7F4',
-            border: '1px solid #10B981',
-          }}
+          role="tab"
+          aria-selected={panel === 'tees'}
+          onClick={() => { setPanel('tees'); onViewChange?.('tees'); }}
+          className={`min-h-[44px] flex-1 text-sm font-semibold ${panel === 'tees' ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
         >
-          Open Tee Times
+          Foursome Lobbies
         </button>
         <button
           type="button"
-          onClick={() => setPanel('feed')}
-          className="min-h-[44px] rounded-2xl text-sm font-semibold"
-          style={{
-            backgroundColor: panel === 'feed' ? '#10B981' : '#0B0D0C',
-            color: panel === 'feed' ? '#0B0D0C' : '#F8F7F4',
-            border: '1px solid #10B981',
-          }}
+          role="tab"
+          aria-selected={panel === 'feed'}
+          onClick={() => { setPanel('feed'); onViewChange?.('feed'); }}
+          className={`min-h-[44px] flex-1 text-sm font-semibold ${panel === 'feed' ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
         >
-          Clubhouse & Partners
+          Round Activity
         </button>
       </div>
 
@@ -611,10 +699,15 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
                   <p className="text-sm font-semibold tabular-nums" style={{ color: '#D4AF37' }}>{lobby.seat_code}</p>
                 ) : null}
                 {(lobby.members || []).length > 0 ? (
-                  <p className="flex items-start gap-1 text-xs text-white/70">
-                    <Users size={14} className="mt-0.5 shrink-0" />
-                    {(lobby.members || []).map((member) => member.display_name || 'Golfer').join(', ')}
-                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(lobby.members || []).map((member, memberIndex) => (
+                      <span key={lobbyMemberKey(member) || memberIndex} className="inline-flex items-center gap-1 text-xs text-white/80">
+                        <Users size={12} />
+                        {member.display_name || 'Golfer'}
+                        <VerificationBadge label={resolveVerification(member)} />
+                      </span>
+                    ))}
+                  </div>
                 ) : null}
                 {mine ? (
                   <button
@@ -647,34 +740,35 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' })
               Loading clubhouse…
             </div>
           ) : feed.length === 0 ? (
-            <div className="rounded-3xl border p-4 text-sm" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
-              Clubhouse is quiet. Completed rounds will show up here.
+            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/60">
+              No rounds yet
             </div>
           ) : feed.map((row, index) => {
             const name = activityName(row);
             const course = activityCourse(row);
             const when = formatWhen(firstField(row, ['completed_at', 'played_at', 'tee_time', 'created_at']) || '');
             const strokes = firstField(row, ['strokes', 'total_strokes', 'score']);
-            const gained = firstField(row, ['strokes_gained', 'sg_total', 'strokes_gained_total']);
-            const pinScout = firstField(row, ['pin_scout_xp', 'pin_scout_verified', 'pin_scout', 'xp_pin_scout']);
             const summary = firstField(row, ['summary', 'note', 'body', 'headline']);
-            const pinAmount = Number(pinScout);
-            const pinLabel = pinScout == null || pinScout === false || pinScout === 0 || pinScout === ''
-              ? ''
-              : (pinScout === true
-                ? '+25 XP Pin Scout'
-                : (Number.isFinite(pinAmount) && pinAmount > 0 ? `+${pinAmount} XP Pin Scout` : '+25 XP Pin Scout'));
-            const kind = firstField(row, ['activity_type', 'kind', 'type']);
-            const roundLabel = course || strokes != null || gained != null ? 'Completed round' : (kind ? String(kind) : '');
             return (
-              <article key={row.id || `activity-${index}`} className="rounded-3xl border p-4 space-y-2" style={{ backgroundColor: '#0B0D0C', borderColor: 'rgba(255,255,255,0.16)', color: '#F8F7F4' }}>
-                {roundLabel ? <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>{roundLabel}</div> : null}
-                {name ? <h2 className="text-base font-semibold">{name}</h2> : null}
-                {course ? <p className="text-sm">{course}</p> : null}
-                {when ? <p className="text-sm tabular-nums text-white/70">{when}</p> : null}
-                {strokes != null ? <p className="text-sm tabular-nums">Score <span className="font-semibold">{strokes}</span></p> : null}
-                {gained != null ? <p className="text-sm tabular-nums" style={{ color: '#10B981' }}>Strokes gained {gained}</p> : null}
-                {pinLabel ? <p className="text-sm font-semibold tabular-nums" style={{ color: '#D4AF37' }}>{pinLabel}</p> : null}
+              <article key={row.id || `activity-${index}`} className="space-y-3 rounded-2xl border border-white/10 bg-[#121514] p-4 text-white">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Round Activity</div>
+                    {name ? <h2 className="text-base font-semibold">{name}</h2> : null}
+                    {course ? <p className="text-sm">{course}</p> : null}
+                    {when ? <p className="text-sm tabular-nums text-white/60">{when}</p> : null}
+                  </div>
+                  <div className="num-display shrink-0 rounded-full bg-[#10B981] px-3 py-2 text-sm font-bold text-[#060807]">
+                    {strokes == null || strokes === '' ? '\u2014' : strokes}
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1 text-center text-[10px] text-white/60">
+                  <div>FWY %<div className="num-display text-sm text-white">{statText(row, ['fwy_pct', 'fwy', 'fairway_pct', 'fir_pct', 'fir'])}</div></div>
+                  <div>GIR %<div className="num-display text-sm text-white">{statText(row, ['gir_pct', 'gir', 'greens_pct'])}</div></div>
+                  <div>UP&DN %<div className="num-display text-sm text-white">{statText(row, ['up_and_down', 'up_and_down_pct', 'scrambling', 'scrambling_pct'])}</div></div>
+                  <div>PUTTS<div className="num-display text-sm text-white">{statText(row, ['putts', 'total_putts'], '')}</div></div>
+                </div>
+                <SgStrip row={row} />
                 {summary ? <p className="text-sm text-white/80">{summary}</p> : null}
                 <button
                   type="button"

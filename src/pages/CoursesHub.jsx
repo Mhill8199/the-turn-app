@@ -1,0 +1,314 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, LocateFixed, Search } from 'lucide-react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { STARTER_COURSES } from '../utils/globalCourseCatalog';
+
+const EM = '\u2014';
+const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function mapboxToken() {
+  return String(import.meta.env.VITE_MAPBOX_TOKEN ?? '').trim();
+}
+
+function withToken(url, token) {
+  if (!token || url.includes('access_token=')) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}access_token=${token}`;
+}
+
+function rewriteMapboxUrl(url, token) {
+  if (!url || !token) return url;
+  if (url.startsWith('mapbox://styles/')) {
+    return withToken(`https://api.mapbox.com/styles/v1/${url.slice('mapbox://styles/'.length)}`, token);
+  }
+  if (url.startsWith('mapbox://')) {
+    let rest = url.slice('mapbox://'.length);
+    if (!/\.json(?:$|\?)/.test(rest)) rest += '.json';
+    return withToken(`https://api.mapbox.com/v4/${rest}`, token);
+  }
+  if (url.includes('api.mapbox.com')) return withToken(url, token);
+  return url;
+}
+
+function esriStyle() {
+  return {
+    version: 8,
+    sources: {
+      'esri-imagery': { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, attribution: 'Esri, Maxar, Earthstar Geographics' },
+    },
+    layers: [
+      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#060807' } },
+      { id: 'esri-imagery', type: 'raster', source: 'esri-imagery' },
+    ],
+  };
+}
+
+function loadPassport(catalog) {
+  const scores = readJson('the-turn-scores-v2', {});
+  const custom = readJson('the-turn-custom-courses', []);
+  const selected = readJson('the-turn-selected-course', null);
+  let homeId = '';
+  try { homeId = localStorage.getItem('the-turn-home-course') || ''; } catch { homeId = ''; }
+  const pool = [...(catalog || []), ...STARTER_COURSES, ...(Array.isArray(custom) ? custom : [])];
+  if (selected?.id) pool.push(selected);
+  const find = (id) => pool.find((course) => course && String(course.id) === String(id));
+  const played = [];
+  if (scores && typeof scores === 'object') {
+    for (const [id, holeMap] of Object.entries(scores)) {
+      if (!holeMap || typeof holeMap !== 'object' || !Object.keys(holeMap).length) continue;
+      const course = find(id);
+      const lat = Number(course?.lat);
+      const lon = Number(course?.lon);
+      played.push({
+        id,
+        name: course?.name || 'Saved course',
+        place: [course?.city, course?.state].filter(Boolean).join(', '),
+        lat,
+        lon,
+        holes: Object.keys(holeMap).length,
+      });
+    }
+  }
+  return { played, home: find(homeId) || null };
+}
+
+function CourseCatalogMap({ points, active }) {
+  const ref = useRef(null);
+  const key = points.map((point) => `${point.lat.toFixed(4)},${point.lon.toFixed(4)}`).join('|');
+
+  useEffect(() => {
+    const container = ref.current;
+    if (!active || !container) return undefined;
+    const token = mapboxToken();
+    const usingMapbox = token.length > 0;
+    let map;
+    try {
+      map = new maplibregl.Map({
+        container,
+        style: usingMapbox ? `https://api.mapbox.com/styles/v1/mapbox/dark-v11?access_token=${token}` : esriStyle(),
+        center: points[0] ? [points[0].lon, points[0].lat] : [-98.5, 39.5],
+        zoom: points.length ? 8 : 3,
+        attributionControl: { compact: true },
+        transformRequest: (url) => {
+          if (usingMapbox) return { url: rewriteMapboxUrl(url, token) };
+          return { url };
+        },
+      });
+    } catch {
+      return undefined;
+    }
+    map.on('load', () => {
+      const data = {
+        type: 'FeatureCollection',
+        features: points.map((point) => ({
+          type: 'Feature',
+          properties: { name: point.name },
+          geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
+        })),
+      };
+      map.addSource('played-courses', {
+        type: 'geojson',
+        data,
+        cluster: true,
+        clusterRadius: 48,
+        clusterMaxZoom: 12,
+      });
+      map.addLayer({
+        id: 'clusters',
+        type: 'circle',
+        source: 'played-courses',
+        filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': '#10B981',
+          'circle-radius': ['step', ['get', 'point_count'], 16, 5, 22, 12, 28],
+          'circle-stroke-width': 1,
+          'circle-stroke-color': 'rgba(255,255,255,0.35)',
+        },
+      });
+      map.addLayer({
+        id: 'unclustered',
+        type: 'circle',
+        source: 'played-courses',
+        filter: ['!', ['has', 'point_count']],
+        paint: {
+          'circle-color': '#10B981',
+          'circle-radius': 7,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+      if (points.length > 1) {
+        const bounds = new maplibregl.LngLatBounds([points[0].lon, points[0].lat], [points[0].lon, points[0].lat]);
+        points.forEach((point) => bounds.extend([point.lon, point.lat]));
+        map.fitBounds(bounds, { padding: 56, maxZoom: 11, duration: 0 });
+      }
+      map.resize();
+    });
+    return () => {
+      map.remove();
+    };
+  }, [active, key]);
+
+  return <div ref={ref} className="absolute inset-0" />;
+}
+
+export default function CoursesHub({
+  query = '',
+  onQuery,
+  onNearMe,
+  gpsLoading = false,
+  gpsStatus = '',
+  searching = false,
+  onAddCustom,
+  creatorForm = null,
+  rows = [],
+  onPlay,
+  placeOf,
+  distanceOf,
+  holesOf,
+  catalog = [],
+}) {
+  const [tab, setTab] = useState('List');
+  const passport = useMemo(() => loadPassport(catalog), [catalog]);
+  const plotted = passport.played.filter((course) => Number.isFinite(course.lat) && Number.isFinite(course.lon));
+  const trimmed = query.trim();
+
+  return (
+    <div className="space-y-3 pb-4 text-white">
+      <div className="flex border-b border-white/10" role="tablist">
+        {['List', 'Map'].map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={tab === name}
+            onClick={() => setTab(name)}
+            className={`min-h-[44px] flex-1 text-sm font-semibold ${tab === name ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
+          <input
+            type="text"
+            placeholder="City, state, or course name"
+            value={query}
+            onChange={(event) => onQuery?.(event.target.value)}
+            className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121514] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onNearMe}
+          disabled={gpsLoading}
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-2xl bg-[#10B981] px-3 text-xs font-semibold text-[#060807]"
+        >
+          {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
+          Near Me
+        </button>
+      </div>
+      {gpsStatus ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{gpsStatus}</p> : null}
+
+      {tab === 'List' ? (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={onAddCustom}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-white/10 text-sm font-semibold text-[#10B981]"
+          >
+            Add Custom Course
+          </button>
+          {creatorForm}
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
+            {trimmed.length >= 2 ? 'Search results' : 'Nearest courses'}
+          </div>
+          {rows.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/60">
+              {searching || gpsLoading ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
+            </div>
+          ) : rows.map((course, index) => {
+            const place = placeOf?.(course) || '';
+            const distance = distanceOf?.(course) || '';
+            const holes = holesOf?.(course);
+            const title = place && place !== 'Location Pending' ? `${course.name} • ${place}` : course.name;
+            return (
+              <article
+                key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.osmId || 'osm'}-${index}`}
+                className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#121514] p-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm font-semibold leading-snug">{title}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {course.publicId ? (
+                      <span className="max-w-full truncate text-[10px] tabular-nums text-white/45">{course.publicId}</span>
+                    ) : null}
+                    {distance ? (
+                      <span className="num-display rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10B981]">{distance}</span>
+                    ) : null}
+                    {holes != null ? (
+                      <span className="text-[10px] tabular-nums text-white/40">{holes} holes</span>
+                    ) : null}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onPlay?.(course)}
+                  className="min-h-[44px] shrink-0 rounded-2xl bg-[#10B981] px-4 text-sm font-semibold text-[#060807]"
+                >
+                  Play
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="relative h-[70vh] overflow-hidden rounded-2xl border border-white/10 bg-[#060807]">
+          <CourseCatalogMap points={plotted} active={tab === 'Map'} />
+          <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-white/10 bg-zinc-900/90 px-3 py-2 text-[11px] font-bold tracking-wider text-white backdrop-blur-xl">
+            <span className="num-display">{passport.played.length}</span> COURSES
+          </div>
+          <div className="absolute inset-x-0 bottom-0 flex gap-3 overflow-x-auto px-3 pb-3 snap-x snap-mandatory">
+            {passport.played.length === 0 ? (
+              <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-[#121514]/95 p-3 backdrop-blur-xl">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
+                <p className="mt-1 text-sm text-white/70">No rounds yet</p>
+              </article>
+            ) : passport.played.map((course) => (
+              <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-[#121514]/95 p-3 backdrop-blur-xl">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
+                <h3 className="mt-1 truncate text-sm font-semibold">{course.name}</h3>
+                <p className="text-[11px] text-white/60">{course.place || EM}</p>
+                <p className="num-display mt-1 text-xs text-white/80">{course.holes} holes logged</p>
+              </article>
+            ))}
+            <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-gradient-to-b from-[#0F291E] to-[#121514] p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-white/70">Home Turf</div>
+              {passport.home ? (
+                <>
+                  <h3 className="mt-1 truncate text-sm font-semibold">{passport.home.name}</h3>
+                  <p className="text-[11px] text-white/60">{[passport.home.city, passport.home.state].filter(Boolean).join(', ') || EM}</p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-white/70">No home course yet</p>
+              )}
+            </article>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

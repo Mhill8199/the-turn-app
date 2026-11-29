@@ -23,6 +23,10 @@ export const TRANSLATIONS = {
     account: 'Account',
     privacy: 'Privacy Policy',
     chooseLanguage: 'Choose language',
+    player: 'Player',
+    clubs: 'Clubs',
+    startRound: 'Start Round',
+    backToPlayer: '← Player',
   },
   es: {
     appName: 'The Turn',

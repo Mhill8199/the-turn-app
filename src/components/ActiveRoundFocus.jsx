@@ -84,7 +84,7 @@ export default function ActiveRoundFocus({
   children,
 }) {
   const { distanceUnit, formatDistance: formatUnitDistance, speedUnit, toggleDistanceUnit } = useUnits();
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const [greenOpen, setGreenOpen] = useState(false);
   const [strategyOpen, setStrategyOpen] = useState(false);
   const count = holeCount === 9 ? 9 : 18;
@@ -162,7 +162,7 @@ export default function ActiveRoundFocus({
             onClick={onExitHome}
             className="mb-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-sm font-semibold text-white"
           >
-            Exit to Home
+            {t('backToPlayer')}
           </button>
         ) : null}
         <div className="flex items-center gap-1.5">
@@ -231,7 +231,7 @@ export default function ActiveRoundFocus({
         <div className="pointer-events-none min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1.5 text-center backdrop-blur-md">
           <div className="inline-flex items-center gap-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/60">
             <Mountain size={10} />
-            Slope
+            Elevation
           </div>
           {hasElevation ? (
             <div className="text-xs font-semibold tabular-nums">

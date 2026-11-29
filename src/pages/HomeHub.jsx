@@ -1,93 +1,445 @@
-import { Compass, MapPin, Shirt, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, Settings, Trophy } from 'lucide-react';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
+import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
+import { useAuth } from '../context/AuthContext';
+import { STARTER_COURSES } from '../utils/globalCourseCatalog';
 
-const cardClass = 'w-full min-h-[44px] rounded-3xl border p-4 text-left';
+const EM = '\u2014';
+const FOCUS_KEYS = ['DRIVING', 'APPR', 'SHORT', 'PUTTING'];
 
-export default function HomeHub({
-  roundInProgress = false,
-  courseName = '',
-  onPlayRound,
-  onFindCourse,
-  onFoursome,
-  onSocialClub,
-  onPrep,
-}) {
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function finite(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function profileNumber(profile, keys) {
+  for (const key of keys) {
+    const number = finite(profile?.[key]);
+    if (number != null) return number;
+  }
+  return null;
+}
+
+function displayNameOf(user, profile) {
+  const meta = user?.user_metadata || {};
+  const named = profile?.display_name || profile?.full_name || profile?.name || meta.display_name || meta.full_name || meta.name;
+  if (named) return String(named);
+  if (user?.email) return String(user.email).split('@')[0];
+  return 'Golfer';
+}
+
+function parseHole(entry, par) {
+  const strokes = typeof entry === 'number' ? entry : finite(entry?.strokes);
+  if (strokes == null) return null;
+  const putts = typeof entry === 'number' ? null : finite(entry?.putts);
+  const longest = typeof entry === 'object' && entry
+    ? finite(entry.longest_putt_ft ?? entry.longestPuttFt ?? entry.putt_feet ?? entry.puttFeet)
+    : null;
+  return {
+    strokes,
+    putts,
+    gir: typeof entry === 'object' && entry && entry.gir != null ? Boolean(entry.gir) : null,
+    fir: typeof entry === 'object' && entry ? entry.fir : null,
+    par,
+    longest,
+  };
+}
+
+function collectRounds() {
+  const scores = readJson('the-turn-scores-v2', {});
+  const custom = readJson('the-turn-custom-courses', []);
+  const selected = readJson('the-turn-selected-course', null);
+  const pool = [...STARTER_COURSES, ...(Array.isArray(custom) ? custom : [])];
+  if (selected?.id) pool.push(selected);
+  const rounds = [];
+  if (!scores || typeof scores !== 'object') return rounds;
+  for (const [courseId, holeMap] of Object.entries(scores)) {
+    if (!holeMap || typeof holeMap !== 'object') continue;
+    const course = pool.find((item) => String(item?.id) === String(courseId));
+    const numbers = Object.keys(holeMap).map(Number).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+    const holes = [];
+    for (const number of numbers) {
+      const metaPar = finite(course?.holes?.find((hole) => hole.number === number)?.par) ?? 4;
+      const row = parseHole(holeMap[number] ?? holeMap[String(number)], metaPar);
+      if (row) holes.push({ number, ...row });
+    }
+    if (!holes.length) continue;
+    let girHits = 0;
+    let girKnown = 0;
+    let firHits = 0;
+    let firEligible = 0;
+    let longest = null;
+    let puttSum = 0;
+    let puttHoles = 0;
+    for (const hole of holes) {
+      const gir = hole.gir != null
+        ? hole.gir
+        : (hole.putts != null ? hole.strokes - hole.putts <= hole.par - 2 : null);
+      if (gir != null) {
+        girKnown += 1;
+        if (gir) girHits += 1;
+      }
+      if (hole.par > 3) {
+        firEligible += 1;
+        if (hole.fir === 'hit' || hole.fir === true) firHits += 1;
+      }
+      if (hole.putts != null) {
+        puttSum += hole.putts;
+        puttHoles += 1;
+      }
+      if (hole.longest != null) longest = longest == null ? hole.longest : Math.max(longest, hole.longest);
+    }
+    rounds.push({
+      id: courseId,
+      name: course?.name || 'Saved course',
+      holes: holes.length,
+      strokes: holes.reduce((sum, hole) => sum + hole.strokes, 0),
+      putts: puttHoles ? puttSum : null,
+      puttHoles,
+      girPct: girKnown ? Math.round((girHits / girKnown) * 100) : null,
+      firPct: firEligible ? Math.round((firHits / firEligible) * 100) : null,
+      longest,
+      holeRows: holes,
+    });
+  }
+  return rounds;
+}
+
+function scoringBuckets(rounds) {
+  const buckets = { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0 };
+  for (const round of rounds) {
+    for (const hole of round.holeRows) {
+      const diff = hole.strokes - hole.par;
+      if (diff <= -2) buckets.eagle += 1;
+      else if (diff === -1) buckets.birdie += 1;
+      else if (diff === 0) buckets.par += 1;
+      else if (diff === 1) buckets.bogey += 1;
+      else buckets.double += 1;
+    }
+  }
+  return buckets;
+}
+
+function mentalRates(rounds) {
+  let chances = 0;
+  let bounce = 0;
+  let repeat = 0;
+  for (const round of rounds) {
+    const holes = round.holeRows;
+    for (let index = 0; index < holes.length - 1; index += 1) {
+      const current = holes[index];
+      const next = holes[index + 1];
+      if (next.number !== current.number + 1) continue;
+      if (current.strokes <= current.par) continue;
+      chances += 1;
+      if (next.strokes <= next.par) bounce += 1;
+      else repeat += 1;
+    }
+  }
+  if (!chances) return { bounce: null, repeat: null };
+  return {
+    bounce: Math.round((bounce / chances) * 100),
+    repeat: Math.round((repeat / chances) * 100),
+  };
+}
+
+function mapFocus(value) {
+  const text = String(value || '').toLowerCase();
+  if (!text) return null;
+  if (/driv|tee|off the tee/.test(text)) return 'DRIVING';
+  if (/appr|approach|iron|gir/.test(text)) return 'APPR';
+  if (/short|chip|pitch|wedge/.test(text)) return 'SHORT';
+  if (/putt/.test(text)) return 'PUTTING';
+  return null;
+}
+
+function sgValue(profile, roundList, keys) {
+  const fromProfile = profileNumber(profile, keys);
+  if (fromProfile != null) return fromProfile;
+  for (const round of roundList) {
+    for (const key of keys) {
+      const value = finite(round[key]);
+      if (value != null) return value;
+    }
+  }
+  return null;
+}
+
+function Ring({ label, value }) {
+  const known = value != null;
+  const pct = known ? Math.max(0, Math.min(100, value)) : 0;
+  const radius = 28;
+  const circumference = 2 * Math.PI * radius;
+  const color = !known ? 'rgba(255,255,255,0.2)' : pct >= 50 ? '#10B981' : pct >= 30 ? '#FACC15' : '#EF4444';
+  return (
+    <div className="flex flex-1 flex-col items-center gap-1">
+      <div className="relative h-[76px] w-[76px]">
+        <svg className="h-[76px] w-[76px]" viewBox="0 0 76 76" aria-hidden="true">
+          <circle cx="38" cy="38" r={radius} stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="none" />
+          <circle
+            cx="38"
+            cy="38"
+            r={radius}
+            stroke={color}
+            strokeWidth="6"
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference - (pct / 100) * circumference}
+            transform="rotate(-90 38 38)"
+          />
+        </svg>
+        <div className="num-display absolute inset-0 flex items-center justify-center text-sm text-white">
+          {known ? `${value}%` : EM}
+        </div>
+      </div>
+      <div className="text-center text-[10px] font-semibold uppercase tracking-wider text-white/60">{label}</div>
+    </div>
+  );
+}
+
+export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount }) {
+  const { user, profile } = useAuth();
+  const [roundsOpen, setRoundsOpen] = useState(false);
+  const rounds = useMemo(() => collectRounds(), []);
+  const fullRounds = rounds.filter((round) => round.holes === 18);
+  const average = fullRounds.length
+    ? fullRounds.reduce((sum, round) => sum + round.strokes, 0) / fullRounds.length
+    : null;
+  const goal = profileNumber(profile, ['scoring_goal', 'goal_score', 'target_score', 'goal']);
+  const strokesToGoal = average != null && goal != null ? average - goal : null;
+  const buckets = scoringBuckets(rounds);
+  const bucketTotal = buckets.eagle + buckets.birdie + buckets.par + buckets.bogey + buckets.double;
+  const mental = mentalRates(rounds);
+  const badge = resolveVerification(profile);
+  const focusFromProfile = mapFocus(profile?.focus_area || profile?.focus || profile?.designated_focus);
+  const firValues = rounds.map((round) => round.firPct).filter((value) => value != null);
+  const girValues = rounds.map((round) => round.girPct).filter((value) => value != null);
+  const firAvg = firValues.length ? Math.round(firValues.reduce((sum, value) => sum + value, 0) / firValues.length) : null;
+  const girAvg = girValues.length ? Math.round(girValues.reduce((sum, value) => sum + value, 0) / girValues.length) : null;
+  const puttHoles = rounds.reduce((sum, round) => sum + round.puttHoles, 0);
+  const puttTotal = rounds.reduce((sum, round) => sum + (round.putts || 0), 0);
+  const puttsPerHole = puttHoles ? puttTotal / puttHoles : null;
+  let focus = focusFromProfile;
+  if (!focus && rounds.length) {
+    const ranked = [
+      { id: 'DRIVING', score: firAvg },
+      { id: 'APPR', score: girAvg },
+      { id: 'PUTTING', score: puttsPerHole == null ? null : Math.max(0, 100 - puttsPerHole * 33) },
+    ].filter((item) => item.score != null);
+    ranked.sort((a, b) => a.score - b.score);
+    focus = ranked[0]?.id || null;
+  }
+  const sg = {
+    DRIVING: sgValue(profile, [], ['sg_driving', 'sg_drive', 'driving_sg']),
+    APPR: sgValue(profile, [], ['sg_approach', 'sg_app', 'approach_sg']),
+    SHORT: sgValue(profile, [], ['sg_short', 'sg_short_game', 'short_sg']),
+    PUTTING: sgValue(profile, [], ['sg_putting', 'sg_putt', 'putting_sg']),
+  };
+  const focusMetric = focus === 'DRIVING' ? firAvg : focus === 'APPR' ? girAvg : focus === 'PUTTING' && puttsPerHole != null ? Math.max(0, Math.round(100 - puttsPerHole * 33)) : null;
+  const eighteen = rounds.filter((round) => round.holes === 18);
+  const best18 = eighteen.length ? eighteen.reduce((best, round) => (round.strokes < best.strokes ? round : best)) : null;
+  const withPutts = rounds.filter((round) => round.putts != null);
+  const fewestPutts = withPutts.length ? withPutts.reduce((best, round) => (round.putts < best.putts ? round : best)) : null;
+  const longestPutt = rounds.reduce((best, round) => (round.longest != null && (best == null || round.longest > best) ? round.longest : best), null);
+  const segments = [
+    { key: 'Eagle', count: buckets.eagle, color: '#10B981' },
+    { key: 'Birdie', count: buckets.birdie, color: '#6EE7B7' },
+    { key: 'Par', count: buckets.par, color: '#A1A1AA' },
+    { key: 'Bogey', count: buckets.bogey, color: '#FACC15' },
+    { key: 'Double+', count: buckets.double, color: '#EF4444' },
+  ];
+
+  const formatDelta = (value) => {
+    if (value == null) return EM;
+    const rounded = Math.round(value * 10) / 10;
+    return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1);
+  };
+
   return (
     <div className="space-y-3 pb-4 text-white">
-      <section className="rounded-3xl border border-white/10 bg-[#0B0D0C] p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">The Turn</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">Where to next?</h1>
-        <p className="mt-1 text-sm text-white/70">Pick a round, a course, or your group. Scoring stays on the play screen.</p>
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-bold tracking-tight">{displayNameOf(user, profile)}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <VerificationBadge label={badge} />
+            <span className="num-display inline-flex min-h-[28px] items-center rounded-full border border-white/10 bg-[#121514] px-2 text-[10px] uppercase tracking-wider text-white/80">
+              Index {indexLabel(profile)}
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#121514] px-3 text-xs">
+              Goal {goal == null ? EM : goal}
+            </span>
+            <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#121514] px-3 text-xs">
+              Rounds {rounds.length}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenAccount}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10 bg-[#121514]"
+          aria-label="Settings"
+        >
+          <Settings size={18} />
+        </button>
+      </header>
+
+      {roundInProgress ? (
+        <button
+          type="button"
+          onClick={onPlayRound}
+          className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121514] px-4 text-left text-sm"
+        >
+          <span className="font-semibold text-[#10B981]">Round in progress</span>
+          <span className="mt-0.5 block text-white/70">{courseName || 'Open Start Round to keep scoring'}</span>
+        </button>
+      ) : null}
+
+      <section className="rounded-2xl border border-white/10 bg-gradient-to-b from-[#0F291E] to-[#121514] p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/70">Scoring Average</div>
+        <div className="mt-1 flex items-end justify-between gap-3">
+          <div className="num-display text-5xl leading-none text-white">{average == null ? EM : average.toFixed(1)}</div>
+          <div className="text-right text-sm">
+            <div className="num-display text-[#10B981]">{EM}</div>
+            <div className="text-[11px] text-white/50">Trend</div>
+          </div>
+        </div>
+        <p className="num-display mt-2 text-sm text-white/80">
+          {strokesToGoal == null ? `Strokes to goal ${EM}` : `${formatDelta(strokesToGoal)} strokes to goal`}
+        </p>
+        <p className="mt-1 text-[11px] text-white/50">
+          {fullRounds.length ? 'Average of logged 18-hole cards.' : 'No full 18-hole rounds yet.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => setRoundsOpen((open) => !open)}
+          className="mt-3 flex min-h-[44px] w-full items-center justify-between text-sm font-semibold"
+          aria-expanded={roundsOpen}
+        >
+          Recent rounds
+          <ChevronDown size={16} className={roundsOpen ? 'rotate-180' : ''} />
+        </button>
+        {roundsOpen ? (
+          <div className="space-y-2 border-t border-white/10 pt-2">
+            {rounds.length === 0 ? (
+              <p className="text-sm text-white/60">No rounds yet</p>
+            ) : rounds.map((round) => (
+              <div key={round.id} className="flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{round.name}</div>
+                  <div className="text-[11px] text-white/50">{round.holes} holes logged</div>
+                </div>
+                <div className="num-display shrink-0 text-right">
+                  <div>{round.strokes}</div>
+                  <div className="text-[11px] text-white/50">{round.putts == null ? EM : `${round.putts} putts`}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </section>
 
-      <button
-        type="button"
-        onClick={onPlayRound}
-        className={`${cardClass} bg-[#10B981] text-[#0B0D0C] border-[#10B981]`}
-      >
-        <div className="flex items-start gap-3">
-          <Compass size={22} className="mt-0.5 shrink-0" />
-          <span className="min-w-0">
-            <span className="block text-[11px] font-semibold uppercase tracking-wider">Play Round</span>
-            <span className="mt-0.5 block text-xl font-bold">
-              {roundInProgress ? 'Resume round' : 'Open round setup'}
-            </span>
-            <span className="mt-1 block text-sm font-medium tabular-nums">
-              {roundInProgress
-                ? (courseName || 'In progress')
-                : 'Tees, hole, and live scoring open on Play'}
-            </span>
-          </span>
+      <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Strokes Gained</div>
+        <div className="mt-3 grid grid-cols-4 gap-2">
+          {FOCUS_KEYS.map((key) => {
+            const value = sg[key];
+            const color = value == null ? 'rgba(255,255,255,0.18)' : value > 0.05 ? '#10B981' : value < -0.05 ? '#EF4444' : '#FACC15';
+            const width = value == null ? 0 : Math.min(100, Math.abs(value) * 40);
+            return (
+              <div key={key}>
+                <div className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-white/70">
+                  {key}
+                  {focus === key ? (
+                    <span className="rounded-full bg-[#10B981] px-1.5 py-px text-[8px] font-bold text-[#060807]">FOCUS</span>
+                  ) : null}
+                </div>
+                <div className="num-display mt-1 text-sm">{formatDelta(value)}</div>
+                <div className="mt-1 h-1.5 rounded-full bg-white/10">
+                  <div className="h-1.5 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </button>
+        {Object.values(sg).every((value) => value == null) ? (
+          <p className="mt-3 text-xs text-white/50">No strokes gained yet.</p>
+        ) : null}
+      </section>
 
-      <button
-        type="button"
-        onClick={onFindCourse}
-        className={`${cardClass} border-white/15 bg-[#0B0D0C]`}
-      >
-        <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">
-          <MapPin size={16} /> Find a Course Nearby
-        </span>
-        <span className="mt-1 block text-lg font-semibold">Golf Intelligence</span>
-        <span className="mt-1 block text-sm text-white/70">City, state, and mileage. Nearest courses first.</span>
-      </button>
+      <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Where to Focus</div>
+        <div className="mt-1 text-lg font-bold">{focus || 'No rounds yet'}</div>
+        <div className="mt-2 h-2 rounded-full bg-white/10">
+          <div className="h-2 rounded-full bg-[#10B981]" style={{ width: `${focusMetric == null ? 0 : focusMetric}%` }} />
+        </div>
+        <p className="mt-1 text-[11px] text-white/50">
+          {focusMetric == null ? 'Upside shows up after logged holes.' : `${focusMetric}% from logged holes`}
+        </p>
+        <div className="mt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Mental Game</div>
+          <div className="mt-2 flex gap-2">
+            <Ring label="Bounce Back %" value={mental.bounce} />
+            <Ring label="Repeat Bad Hole %" value={mental.repeat} />
+          </div>
+        </div>
+      </section>
 
-      <button
-        type="button"
-        onClick={onFoursome}
-        className={`${cardClass} border-white/15 bg-[#0B0D0C]`}
-      >
-        <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">
-          <Users size={16} /> Foursome & Tee Times
-        </span>
-        <span className="mt-1 block text-lg font-semibold">Open tee times</span>
-        <span className="mt-1 block text-sm text-white/70">Post a time or claim a seat with a TURN- code.</span>
-      </button>
+      <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Career Highlights</div>
+        <ul className="mt-2 space-y-2 text-sm">
+          <li className="flex items-center gap-2">
+            <Trophy size={14} className="text-[#FACC15]" />
+            <span className="flex-1">Fewest Putts</span>
+            <span className="num-display">{fewestPutts ? `${fewestPutts.putts}` : EM}</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <Trophy size={14} className="text-[#10B981]" />
+            <span className="flex-1">Best 18-Hole Round</span>
+            <span className="num-display">{best18 ? best18.strokes : EM}</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <Trophy size={14} className="text-[#D4AF37]" />
+            <span className="flex-1">Longest Putt</span>
+            <span className="num-display">{longestPutt == null ? EM : `${Math.round(longestPutt)} ft`}</span>
+          </li>
+        </ul>
+        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-white/60">Scoring Breakdown</div>
+        {bucketTotal === 0 ? (
+          <p className="mt-2 text-sm text-white/60">No rounds yet</p>
+        ) : (
+          <>
+            <div className="mt-2 flex h-3 overflow-hidden rounded-full">
+              {segments.map((segment) => (
+                <div key={segment.key} style={{ width: `${(segment.count / bucketTotal) * 100}%`, backgroundColor: segment.color }} />
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-white/70">
+              {segments.map((segment) => (
+                <span key={segment.key} className="num-display">
+                  <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: segment.color }} />
+                  {segment.key} {segment.count}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
 
-      <button
-        type="button"
-        onClick={onSocialClub}
-        className={`${cardClass} border-white/15 bg-[#0B0D0C]`}
-      >
-        <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">Social Club</span>
-        <span className="mt-1 block text-lg font-semibold">Clubhouse & playing partners</span>
-        <span className="mt-1 block text-sm text-white/70">Completed rounds and people to invite.</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={onPrep}
-        className={`${cardClass} border-white/15 bg-[#0B0D0C]`}
-      >
-        <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">
-          <Shirt size={16} /> Course Fit & Prep
-        </span>
-        <span className="mt-1 block text-lg font-semibold">Wardrobe and stock bag</span>
-        <span className="mt-1 block text-sm text-white/70">Lay out the fit and check the bag before you tee off.</span>
-      </button>
-
-      <footer className="pt-2">
+      <footer className="pt-1">
         <VeteranOwnedBadge />
       </footer>
     </div>

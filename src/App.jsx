@@ -2,16 +2,16 @@
 import JuniorStudentPassModal from './components/JuniorStudentPassModal';
 import OnCourseHoleHUD from './components/OnCourseHoleHUD';
 import VeteranOwnedBadge from './components/VeteranOwnedBadge';
-import { Sun, Moon, Shirt, Home, Flag, MapPin, Users, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound } from 'lucide-react';
+import { Sun, Moon, Play, MapPin, Users, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound, Briefcase } from 'lucide-react';
 import { useTheme } from './context/ThemeContext';
 import { useAuth } from './context/AuthContext';
 import { useUnits } from './utils/distanceUnits';
 import { LanguageSelector, useLanguage } from './i18n/LanguageContext';
 import { supabase } from './lib/supabase';
-import PrepWardrobe from './pages/PrepWardrobe';
 import CourseLayout, { readRoundSession } from './pages/CourseLayout';
 import HomeHub from './pages/HomeHub';
-import StockBag, { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
+import ClubsHub from './pages/ClubsHub';
+import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
 import SocialMatching from './pages/SocialMatching';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
@@ -348,87 +348,25 @@ const handleStartCheckout = async () => {
   const leadClub = clubs[1] || clubs[0];
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col">
-      <header
-        className="sticky top-0 z-20 px-4 py-3.5 border-b backdrop-blur-md flex items-center justify-between"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex items-center">
-          <span className="text-lg font-bold tracking-tight">THE TURN</span>
-          <span
-            className="ml-2 text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full"
-            style={{
-              backgroundColor: isPro ? 'var(--accent-gold-pro)' : 'var(--bg-elevated)',
-              color: isPro ? '#111412' : 'var(--text-secondary)',
-            }}
-          >
-            {isPro ? 'Tour Pro' : 'Clubhouse'}
-          </span>
-        </div>
+    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#060807] text-white">
+      {activeTab !== 'play' && activeTab !== 'home' ? (
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#060807]/90 px-4 py-2 backdrop-blur-md">
+          <span className="text-sm font-bold tracking-tight">THE TURN</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleDistanceUnit}
+              className={`min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/10 bg-[#121514] px-3 text-[11px] font-semibold ${tabularNumsClass}`}
+              aria-label={distanceUnit === 'yds' ? 'Distance unit yards. Switch to meters' : 'Distance unit meters. Switch to yards'}
+            >
+              {distanceUnit === 'yds' ? 'Yds' : 'Meters'}
+            </button>
+            <LanguageSelector />
+          </div>
+        </header>
+      ) : null}
 
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setOnboardingOpen(true)}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg border"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            title="Re-Run 3-Step Setup"
-          >
-            <Sliders size={14} />
-          </button>
-
-          <button
-            onClick={() => setDemoPro(!demoPro)}
-            className="min-h-[44px] inline-flex items-center justify-center text-[11px] px-2.5 py-1.5 rounded-lg border font-medium"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-          >
-            {isPro ? 'Free' : 'Pro'}
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleDistanceUnit}
-            className={`min-h-[44px] inline-flex items-center justify-center text-[11px] px-2.5 py-1.5 rounded-lg border font-medium ${tabularNumsClass}`}
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            aria-label={distanceUnit === 'yds' ? 'Distance unit yards. Switch to meters' : 'Distance unit meters. Switch to yards'}
-            title="Switch between yards and meters"
-          >
-            {distanceUnit === 'yds' ? 'Yds' : 'Meters'}
-          </button>
-
-          <button
-            onClick={toggleTheme}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg border"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            aria-label="Toggle Light and Dark Mode"
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-
-          <LanguageSelector />
-
-          <button
-            type="button"
-            onClick={() => goTo('account')}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg border"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            title="Account"
-            aria-label="Account"
-          >
-            <UserRound size={15} />
-          </button>
-          <button
-            onClick={signOut}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg border"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            title={t('signOut')}
-            aria-label={t('signOut')}
-          >
-            <LogOut size={15} />
-          </button>
-        </div>
-      </header>
-
-      <main className="flex-1 px-4 pt-4">
+      <main className={`flex-1 ${activeTab === 'play' ? 'px-0 pt-0' : 'px-4 pt-4'}`}>
         {upgradeBanner && (
           <div className="mb-3 p-3 rounded-xl border text-xs font-semibold flex items-center justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-emerald)', color: 'var(--accent-emerald)' }}>
             <span>{upgradeBanner}</span>
@@ -441,10 +379,7 @@ const handleStartCheckout = async () => {
             roundInProgress={roundLive}
             courseName={savedCourseName}
             onPlayRound={() => goTo('play')}
-            onFindCourse={() => goTo('courses')}
-            onFoursome={() => goTo('social', 'tees')}
-            onSocialClub={() => goTo('social', 'feed')}
-            onPrep={() => goTo('prep')}
+            onOpenAccount={() => goTo('account')}
           />
         )}
         {activeTab === 'play' && (
@@ -475,6 +410,15 @@ const handleStartCheckout = async () => {
         {activeTab === 'social' && (
           <SocialMatching
             initialPanel={socialView}
+            onViewChange={(view) => {
+              const params = new URLSearchParams(window.location.search);
+              params.set('view', view === 'feed' ? 'feed' : 'tees');
+              const nextUrl = `/social?${params.toString()}`;
+              if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+                window.history.replaceState({}, '', nextUrl);
+              }
+              setSocialView(view === 'feed' ? 'feed' : 'tees');
+            }}
             onLaunchRound={(lobby) => {
               setSocialLaunch(lobby);
               goTo('play');
@@ -482,10 +426,12 @@ const handleStartCheckout = async () => {
           />
         )}
         {activeTab === 'prep' && (
-          <div className="space-y-4">
-            <PrepWardrobe isPro={isPro} onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }} />
-            <StockBag clubs={clubs} setClubs={setClubs} />
-          </div>
+          <ClubsHub
+            clubs={clubs}
+            setClubs={setClubs}
+            isPro={isPro}
+            onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
+          />
         )}
         {activeTab === 'account' && user && (
           <div className="rounded-3xl border p-5 space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
@@ -499,6 +445,38 @@ const handleStartCheckout = async () => {
                 </p>
               </div>
             )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={toggleDistanceUnit}
+                className={`min-h-[44px] rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold ${tabularNumsClass}`}
+              >
+                {distanceUnit === 'yds' ? 'Yards · miles' : 'Meters · km'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border border-white/10 bg-[#121514]"
+                aria-label="Toggle theme"
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnboardingOpen(true)}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold"
+              >
+                <Sliders size={14} /> Setup
+              </button>
+              <button
+                type="button"
+                onClick={() => setDemoPro(!demoPro)}
+                className="min-h-[44px] rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold"
+              >
+                {isPro ? 'Tour Pro' : 'Clubhouse'}
+              </button>
+            </div>
+            <LanguageSelector />
             <button
               type="button"
               onClick={() => signOut()}
@@ -511,19 +489,7 @@ const handleStartCheckout = async () => {
           </div>
         )}
 
-        {activeTab !== 'home' && (
-        <div className="pt-3 pb-2 flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => setScorecardOpen(true)}
-            className="min-h-[44px] text-xs font-semibold px-3 py-1.5 rounded-xl border"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-          >
-            {t('scorecard')}
-          </button>
-        </div>
-        )}
-        <div className="text-center pb-24 pt-1 flex flex-col items-center gap-2">
+        <div className={`text-center pt-1 flex flex-col items-center gap-2 ${activeTab === 'play' ? 'pb-4' : 'pb-28'}`}>
           <div className="flex items-center justify-center gap-4">
             <a href="/hud" className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100">
               <Glasses size={12} /> Glasses /HUD
@@ -805,35 +771,43 @@ const handleStartCheckout = async () => {
         onBetaAccess={setBetaAccess}
       />
 
-      <nav
-        className="app-bottom-nav sticky bottom-0 z-20 border-t px-1 pt-2 pb-[env(safe-area-inset-bottom)] grid grid-cols-6 gap-0.5 backdrop-blur-md"
-        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-      >
-        {[
-          { id: 'home', label: t('home'), icon: Home },
-          { id: 'play', label: t('play'), icon: Flag },
-          { id: 'courses', label: t('courses'), icon: MapPin },
-          { id: 'social', label: t('social'), icon: Users },
-          { id: 'prep', label: t('courseFit'), icon: Shirt },
-          { id: 'account', label: t('account'), icon: UserRound },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
-              className="min-h-[44px] flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-medium leading-tight text-center transition"
-              style={{ color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)' }}
-            >
-              <Icon size={16} className="mb-1" />
-              {tab.id === 'social' ? (
-                <span>{t('social')}<span className="block">{t('foursome')}</span></span>
-              ) : tab.label}
-            </button>
-          );
-        })}
-      </nav>
+      {activeTab !== 'play' ? (
+        <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-zinc-900/90 px-1.5 py-1 shadow-lg backdrop-blur-xl">
+            {[
+              { id: 'home', label: t('player'), icon: UserRound },
+              { id: 'prep', label: t('clubs'), icon: Briefcase },
+              { id: 'courses', label: t('courses'), icon: MapPin },
+              { id: 'social', label: t('social'), icon: Users, sub: t('foursome') },
+              { id: 'play', label: t('startRound'), icon: Play, accent: true },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
+                  className={`flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-tight ${
+                    tab.accent
+                      ? 'bg-[#10B981] text-[#060807]'
+                      : active
+                        ? 'text-[#10B981]'
+                        : 'text-white/55'
+                  }`}
+                >
+                  <Icon size={16} />
+                  {tab.sub ? (
+                    <span>{tab.label}<span className="block">{tab.sub}</span></span>
+                  ) : (
+                    <span className="max-w-full truncate">{tab.label}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

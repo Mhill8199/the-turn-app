@@ -1,0 +1,193 @@
+import { useMemo, useState } from 'react';
+import PrepWardrobe from './PrepWardrobe';
+import StockBag from './StockBag';
+import { useUnits } from '../utils/distanceUnits';
+
+const EM = '\u2014';
+const TABS = ['Distance', 'Performance', 'Course Fit'];
+
+function finite(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function shortName(club) {
+  const name = String(club?.club_type || club?.name || 'Club');
+  if (/driver/i.test(name)) return 'Dr';
+  if (/3-?\s*wood|^3w$/i.test(name)) return '3W';
+  if (/5-?\s*wood|^5w$/i.test(name)) return '5W';
+  const iron = name.match(/(\d+)\s*-?\s*iron/i);
+  if (iron) return `${iron[1]}i`;
+  if (/pitch/i.test(name) || /^pw$/i.test(name)) return 'PW';
+  if (/gap/i.test(name) || /^gw$/i.test(name)) return 'GW';
+  const wedge = name.match(/(\d+)\s*°/);
+  if (wedge) return `${wedge[1]}°`;
+  return name.length > 6 ? name.slice(0, 6) : name;
+}
+
+function shotCount(club) {
+  return finite(club?.shot_count ?? club?.shots ?? club?.tracked_shots);
+}
+
+function sgOf(club) {
+  return finite(club?.strokes_gained ?? club?.sg ?? club?.sg_total ?? club?.strokesGained);
+}
+
+function dispersion(club, unit) {
+  const left = finite(club?.dispersion_left_yards ?? club?.miss_left_yards ?? club?.dispersionLeft);
+  const right = finite(club?.dispersion_right_yards ?? club?.miss_right_yards ?? club?.dispersionRight);
+  if (left == null && right == null) return EM;
+  const side = (yards) => {
+    if (yards == null) return EM;
+    if (unit === 'm') return `${Math.round(yards * 0.9144)}m`;
+    return `${Math.round(yards)}y`;
+  };
+  return `${side(left)} L / ${side(right)} R`;
+}
+
+function TabBar({ tab, setTab }) {
+  return (
+    <div className="flex border-b border-white/10" role="tablist">
+      {TABS.map((name) => {
+        const selected = tab === name;
+        return (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => setTab(name)}
+            className={`min-h-[44px] flex-1 text-sm font-semibold ${selected ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+          >
+            {name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function SgRow({ club, maxAbs }) {
+  const value = sgOf(club);
+  const color = value == null ? 'rgba(255,255,255,0.2)' : value >= 0 ? '#10B981' : '#EF4444';
+  const width = value == null || !maxAbs ? 0 : Math.min(100, (Math.abs(value) / maxAbs) * 100);
+  const label = value == null ? EM : `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
+  return (
+    <div className="flex min-h-[44px] items-center gap-3">
+      <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
+      <div className="h-2 flex-1 rounded-full bg-white/10">
+        <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+      </div>
+      <div className="num-display w-12 text-right text-sm">{label}</div>
+    </div>
+  );
+}
+
+export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPaywall }) {
+  const { distanceUnit, formatDistance } = useUnits();
+  const [tab, setTab] = useState('Distance');
+  const [mode, setMode] = useState('distance');
+  const bag = Array.isArray(clubs) ? clubs : [];
+  const ranked = useMemo(
+    () => [...bag].sort((a, b) => (finite(b.carry_yards) || 0) - (finite(a.carry_yards) || 0)),
+    [bag]
+  );
+  const yardOf = (club) => finite(mode === 'range' ? (club.total_yards ?? club.carry_yards) : club.carry_yards);
+  const maxYard = ranked.reduce((max, club) => Math.max(max, yardOf(club) || 0), 0);
+  const withSg = ranked.filter((club) => sgOf(club) != null).sort((a, b) => sgOf(b) - sgOf(a));
+  const weapons = withSg.slice(0, 3);
+  const attention = [...withSg].reverse().filter((club) => !weapons.includes(club)).slice(0, 3);
+  const attentionRows = attention.length ? attention : (withSg.length > 3 ? withSg.slice(-3) : []);
+  const maxAbs = withSg.reduce((max, club) => Math.max(max, Math.abs(sgOf(club) || 0)), 0);
+
+  return (
+    <div className="space-y-4 pb-4 text-white">
+      <div>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Clubs</p>
+        <h1 className="text-2xl font-bold tracking-tight">Bag</h1>
+      </div>
+      <TabBar tab={tab} setTab={setTab} />
+
+      {tab === 'Distance' ? (
+        <div className="space-y-3">
+          <div className="flex rounded-full border border-white/10 bg-[#121514] p-1">
+            {[
+              { id: 'distance', label: 'Smart Distance' },
+              { id: 'range', label: 'Smart Range' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMode(item.id)}
+                className={`min-h-[44px] flex-1 rounded-full text-xs font-semibold ${mode === item.id ? 'bg-[#10B981] text-[#060807]' : 'text-white/70'}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {ranked.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/70">
+              No clubs in the bag yet. Add one below.
+            </div>
+          ) : ranked.map((club) => {
+            const yards = yardOf(club);
+            const shots = shotCount(club);
+            const width = yards == null || !maxYard ? 0 : Math.max(6, (yards / maxYard) * 100);
+            return (
+              <article key={club.id || shortName(club)} className="rounded-2xl border border-white/10 bg-[#121514] px-3 py-3">
+                <div className="flex min-h-[44px] items-center gap-3">
+                  <div className="w-12 text-sm font-bold">{shortName(club)}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-white/50">Shots <span className="num-display text-white/80">{shots == null ? EM : shots}</span></div>
+                    <div className="mt-1 h-1.5 rounded-full bg-white/10">
+                      <div className="h-1.5 rounded-full bg-[#10B981]" style={{ width: `${width}%` }} />
+                    </div>
+                    <div className="num-display mt-1 text-[11px] text-white/60">{dispersion(club, distanceUnit)}</div>
+                  </div>
+                  <div className="num-display text-xl font-bold">{yards == null ? EM : formatDistance(yards)}</div>
+                </div>
+              </article>
+            );
+          })}
+          <details className="rounded-2xl border border-white/10 bg-[#121514] p-3">
+            <summary className="min-h-[44px] cursor-pointer text-sm font-semibold">Add or edit clubs</summary>
+            <StockBag clubs={bag} setClubs={setClubs} />
+          </details>
+        </div>
+      ) : null}
+
+      {tab === 'Performance' ? (
+        <div className="space-y-3">
+          {withSg.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/70">
+              No strokes gained yet. Club strokes gained show up here after rounds log them.
+            </div>
+          ) : (
+            <>
+              <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
+                <h2 className="text-sm font-bold">Your Weapons</h2>
+                <div className="mt-2 space-y-1">
+                  {weapons.map((club) => <SgRow key={`weapon-${club.id}`} club={club} maxAbs={maxAbs} />)}
+                </div>
+              </section>
+              <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
+                <h2 className="text-sm font-bold">Needs Attention</h2>
+                {attentionRows.length === 0 ? (
+                  <p className="mt-2 text-sm text-white/60">Not enough clubs with strokes gained to split a bottom three.</p>
+                ) : (
+                  <div className="mt-2 space-y-1">
+                    {attentionRows.map((club) => <SgRow key={`attn-${club.id}`} club={club} maxAbs={maxAbs} />)}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {tab === 'Course Fit' ? (
+        <PrepWardrobe isPro={isPro} onOpenPaywall={onOpenPaywall} />
+      ) : null}
+    </div>
+  );
+}

@@ -44,6 +44,7 @@ import { loadPlayableGeometry, placeHolePoint, savePlacedGeometry } from '../uti
 import { hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
+import CoursesHub from './CoursesHub';
 import { useUnits } from '../utils/distanceUnits';
 import { useLanguage } from '../i18n/LanguageContext';
 import { buildWearablePayload, resolveTtsLocale, speakCaddieCallout } from '../utils/wearableAndAudioCaddie';
@@ -278,7 +279,7 @@ function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
 
 export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, mode = 'play' }) {
   const { distanceUnit, formatDistance, formatSpeed } = useUnits();
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const { user } = useAuth();
   const [caddiePayload, setCaddiePayload] = useState(null);
   const caddieHoleArmed = useRef(false);
@@ -1317,101 +1318,34 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   };
 
   if (mode === 'finder') {
-    const query = courseSearch.trim();
-    const finderRows = query.length >= 2 ? finderMatches : finderCatalog;
+    const finderRows = courseSearch.trim().length >= 2 ? finderMatches : finderCatalog;
     return (
-      <div className="space-y-4 pb-[max(6rem,env(safe-area-inset-bottom))] text-white">
-        <section className="rounded-3xl border border-[#10B981]/50 bg-[#0B0D0C] p-4 space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Golf Intelligence</p>
-          <h1 className="text-xl font-bold">Find a course nearby</h1>
-          <p className="text-sm text-white/70">City, state, and mileage. Nearest courses first. Same names stay listed when the public id differs.</p>
-        </section>
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
-            <input
-              type="text"
-              placeholder="City, state, or course name"
-              value={courseSearch}
-              onChange={(event) => setCourseSearch(event.target.value)}
-              className="w-full min-h-[44px] rounded-2xl border border-[#10B981]/60 bg-[#0B0D0C] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={requestNearMe}
-            disabled={gpsLoading}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-2xl bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C]"
-          >
-            {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
-            Near Me
-          </button>
-        </div>
-        {gpsStatus ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{gpsStatus}</p> : null}
-        <button
-          type="button"
-          onClick={openCustomCourse}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[#10B981] text-sm font-semibold text-[#10B981]"
-        >
-          <Plus size={14} /> Add Custom Course
-        </button>
-        {creatorOpen ? (
-          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-3xl border border-white/15 bg-[#0B0D0C] p-4">
-            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm" />
-            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm" />
+      <CoursesHub
+        query={courseSearch}
+        onQuery={setCourseSearch}
+        onNearMe={requestNearMe}
+        gpsLoading={gpsLoading}
+        gpsStatus={gpsStatus}
+        searching={searchingCourses}
+        onAddCustom={openCustomCourse}
+        rows={finderRows}
+        onPlay={playHere}
+        placeOf={explicitPlace}
+        distanceOf={(course) => courseDistancePill(course, gpsOrigin, distanceUnit)}
+        holesOf={displayHoleCount}
+        catalog={finderCatalog}
+        creatorForm={creatorOpen ? (
+          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-2xl border border-white/10 bg-[#121514] p-4">
+            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm" />
+            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm" />
             <div className="grid grid-cols-2 gap-2">
-              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm tabular-nums" />
-              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm tabular-nums" />
+              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm tabular-nums" />
+              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm tabular-nums" />
             </div>
-            <button type="submit" className="min-h-[44px] w-full rounded-2xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Save course</button>
+            <button type="submit" className="min-h-[44px] w-full rounded-2xl bg-[#10B981] text-sm font-semibold text-[#060807]">Save course</button>
           </form>
         ) : null}
-        <div className="space-y-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
-            {query.length >= 2 ? 'Search results' : 'Nearest courses'}
-          </div>
-          {finderRows.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-[#0B0D0C] p-4 text-sm text-white/60">
-              {searchingCourses || gpsLoading
-                ? 'Looking up public, private, resort, and municipal courses...'
-                : 'Type a city or course, or tap Near Me.'}
-            </div>
-          ) : finderRows.map((course, idx) => {
-            const place = explicitPlace(course);
-            const distance = courseDistancePill(course, gpsOrigin, distanceUnit);
-            const holes = displayHoleCount(course);
-            return (
-              <article
-                key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.osmId || 'osm'}-${idx}`}
-                className="flex items-center gap-3 rounded-3xl border border-white/15 bg-[#0B0D0C] p-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-sm font-semibold">{course.name}</h2>
-                  <p className="truncate text-[11px] text-white/60">{place}</p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {course.publicId ? (
-                      <span className="max-w-full truncate rounded-full border border-white/15 px-2 py-0.5 text-[10px] tabular-nums text-white/70">{course.publicId}</span>
-                    ) : null}
-                    {distance ? (
-                      <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#10B981]">{distance}</span>
-                    ) : null}
-                    {holes != null ? (
-                      <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] tabular-nums text-white/50">{holes} holes</span>
-                    ) : null}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => playHere(course)}
-                  className="min-h-[44px] shrink-0 rounded-2xl bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]"
-                >
-                  Play Here
-                </button>
-              </article>
-            );
-          })}
-        </div>
-      </div>
+      />
     );
   }
 
@@ -1571,7 +1505,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
           onClick={() => onExitHome()}
           className="min-h-[44px] w-full rounded-3xl border border-white/15 bg-[#0B0D0C] text-sm font-semibold text-white"
         >
-          Exit to Home
+          {t('backToPlayer')}
         </button>
       ) : null}
       {onOpenCourses ? (
