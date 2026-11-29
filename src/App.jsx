@@ -348,15 +348,15 @@ const handleStartCheckout = async () => {
   const leadClub = clubs[1] || clubs[0];
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#060807] text-white">
+    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#0B0D0C] pb-[env(safe-area-inset-bottom)] text-white">
       {activeTab !== 'play' && activeTab !== 'home' ? (
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#060807]/90 px-4 py-2 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#0B0D0C]/90 px-4 py-2 backdrop-blur-md">
           <span className="text-sm font-bold tracking-tight">THE TURN</span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggleDistanceUnit}
-              className={`min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/10 bg-[#121514] px-3 text-[11px] font-semibold ${tabularNumsClass}`}
+              className={`min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/10 bg-[#131715] px-3 text-[11px] font-semibold active:scale-[0.98] ${tabularNumsClass}`}
               aria-label={distanceUnit === 'yds' ? 'Distance unit yards. Switch to meters' : 'Distance unit meters. Switch to yards'}
             >
               {distanceUnit === 'yds' ? 'Yds' : 'Meters'}
@@ -449,29 +449,29 @@ const handleStartCheckout = async () => {
               <button
                 type="button"
                 onClick={toggleDistanceUnit}
-                className={`min-h-[44px] rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold ${tabularNumsClass}`}
+                className={`min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold ${tabularNumsClass}`}
               >
                 {distanceUnit === 'yds' ? 'Yards · miles' : 'Meters · km'}
               </button>
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border border-white/10 bg-[#121514]"
-                aria-label="Toggle theme"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border border-white/10 bg-[#131715] active:scale-[0.98]"
+                aria-label={theme === 'dark' ? 'Daylight Mode' : 'Night mode'}
               >
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
               </button>
               <button
                 type="button"
                 onClick={() => setOnboardingOpen(true)}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold"
               >
                 <Sliders size={14} /> Setup
               </button>
               <button
                 type="button"
                 onClick={() => setDemoPro(!demoPro)}
-                className="min-h-[44px] rounded-2xl border border-white/10 bg-[#121514] px-3 text-sm font-semibold"
+                className="min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold"
               >
                 {isPro ? 'Tour Pro' : 'Clubhouse'}
               </button>
@@ -773,7 +773,7 @@ const handleStartCheckout = async () => {
 
       {activeTab !== 'play' ? (
         <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-zinc-900/90 px-1.5 py-1 shadow-lg backdrop-blur-xl">
+          <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-[#131715]/90 px-1.5 py-1 shadow-lg backdrop-blur-xl">
             {[
               { id: 'home', label: t('player'), icon: UserRound },
               { id: 'prep', label: t('clubs'), icon: Briefcase },
@@ -788,9 +788,9 @@ const handleStartCheckout = async () => {
                   key={tab.id}
                   type="button"
                   onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
-                  className={`flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-tight ${
+                  className={`flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-tight active:scale-[0.98] ${
                     tab.accent
-                      ? 'bg-[#10B981] text-[#060807]'
+                      ? 'bg-[#10B981] text-[#0B0D0C]'
                       : active
                         ? 'text-[#10B981]'
                         : 'text-white/55'
@@ -802,6 +802,7 @@ const handleStartCheckout = async () => {
                   ) : (
                     <span className="max-w-full truncate">{tab.label}</span>
                   )}
+                  {active && !tab.accent ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-[#10B981]" /> : null}
                 </button>
               );
             })}

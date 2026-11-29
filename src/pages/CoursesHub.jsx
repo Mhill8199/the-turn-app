@@ -47,7 +47,7 @@ function esriStyle() {
       'esri-imagery': { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, attribution: 'Esri, Maxar, Earthstar Geographics' },
     },
     layers: [
-      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#060807' } },
+      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#0B0D0C' } },
       { id: 'esri-imagery', type: 'raster', source: 'esri-imagery' },
     ],
   };
@@ -208,14 +208,14 @@ export default function CoursesHub({
             placeholder="City, state, or course name"
             value={query}
             onChange={(event) => onQuery?.(event.target.value)}
-            className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121514] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
+            className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
           />
         </div>
         <button
           type="button"
           onClick={onNearMe}
           disabled={gpsLoading}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-2xl bg-[#10B981] px-3 text-xs font-semibold text-[#060807]"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C] active:scale-[0.98]"
         >
           {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
           Near Me
@@ -228,7 +228,7 @@ export default function CoursesHub({
           <button
             type="button"
             onClick={onAddCustom}
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-white/10 text-sm font-semibold text-[#10B981]"
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-white/10 text-sm font-semibold text-[#10B981] active:scale-[0.98]"
           >
             Add Custom Course
           </button>
@@ -237,7 +237,7 @@ export default function CoursesHub({
             {trimmed.length >= 2 ? 'Search results' : 'Nearest courses'}
           </div>
           {rows.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/60">
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
               {searching || gpsLoading ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
             </div>
           ) : rows.map((course, index) => {
@@ -248,7 +248,7 @@ export default function CoursesHub({
             return (
               <article
                 key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.osmId || 'osm'}-${index}`}
-                className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#121514] p-3"
+                className="flex items-center gap-3 rounded-3xl border border-white/10 bg-[#131715] p-3"
               >
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-semibold leading-snug">{title}</h2>
@@ -267,7 +267,7 @@ export default function CoursesHub({
                 <button
                   type="button"
                   onClick={() => onPlay?.(course)}
-                  className="min-h-[44px] shrink-0 rounded-2xl bg-[#10B981] px-4 text-sm font-semibold text-[#060807]"
+                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-4 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
                 >
                   Play
                 </button>
@@ -276,27 +276,27 @@ export default function CoursesHub({
           })}
         </div>
       ) : (
-        <div className="relative h-[70vh] overflow-hidden rounded-2xl border border-white/10 bg-[#060807]">
+        <div className="relative h-[70vh] overflow-hidden rounded-3xl border border-white/10 bg-[#0B0D0C]">
           <CourseCatalogMap points={plotted} active={tab === 'Map'} />
-          <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-white/10 bg-zinc-900/90 px-3 py-2 text-[11px] font-bold tracking-wider text-white backdrop-blur-xl">
+          <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-[#10B981]/40 bg-[#131715]/90 px-3 py-2 text-[11px] font-bold tracking-wider text-[#10B981] backdrop-blur-xl">
             <span className="num-display">{passport.played.length}</span> COURSES
           </div>
           <div className="absolute inset-x-0 bottom-0 flex gap-3 overflow-x-auto px-3 pb-3 snap-x snap-mandatory">
             {passport.played.length === 0 ? (
-              <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-[#121514]/95 p-3 backdrop-blur-xl">
+              <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#10B981] bg-[#131715]/95 p-3 backdrop-blur-xl">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
                 <p className="mt-1 text-sm text-white/70">No rounds yet</p>
               </article>
             ) : passport.played.map((course) => (
-              <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-[#121514]/95 p-3 backdrop-blur-xl">
+              <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#10B981] bg-[#131715]/95 p-3 backdrop-blur-xl">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
                 <h3 className="mt-1 truncate text-sm font-semibold">{course.name}</h3>
                 <p className="text-[11px] text-white/60">{course.place || EM}</p>
                 <p className="num-display mt-1 text-xs text-white/80">{course.holes} holes logged</p>
               </article>
             ))}
-            <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-2xl border border-white/10 bg-gradient-to-b from-[#0F291E] to-[#121514] p-3">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-white/70">Home Turf</div>
+            <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#D4AF37] bg-[#131715] p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">Home Turf</div>
               {passport.home ? (
                 <>
                   <h3 className="mt-1 truncate text-sm font-semibold">{passport.home.name}</h3>

@@ -2,15 +2,15 @@
 
 :root,
 .dark {
-  --bg-canvas: #060807;
-  --bg-surface: #121514;
-  --bg-elevated: #121514;
+  --bg-canvas: #0B0D0C;
+  --bg-surface: #131715;
+  --bg-elevated: #131715;
   --border-subtle: rgba(255, 255, 255, 0.10);
   --text-primary: #F4F7F5;
   --text-secondary: #97A39C;
   --accent-emerald: #10B981;
   --accent-emerald-fill: #10B981;
-  --accent-gold: #C8A96A;
+  --accent-gold: #D4AF37;
   --accent-gold-pro: #D4AF37;
   --sg-emerald: #10B981;
   --sg-yellow: #FACC15;
@@ -46,9 +46,10 @@ html:not(.dark) select {
 html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
 html:not(.dark) textarea,
 html:not(.dark) select,
-html:not(.dark) .daylight-border {
+html:not(.dark) .daylight-border,
+html:not(.dark) .border-white\/10 {
   border-style: solid;
-  border-color: rgba(20, 24, 22, 0.78);
+  border-color: rgba(244, 247, 245, 0.92);
 }
 
 button,

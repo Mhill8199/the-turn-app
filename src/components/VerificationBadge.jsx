@@ -34,11 +34,15 @@ export function indexLabel(profile) {
 }
 
 export default function VerificationBadge({ label = 'Vouched' }) {
-  const tone = label.startsWith('GHIN') ? '#10B981' : label.includes('GPS') ? '#FACC15' : '#D4AF37';
+  const ghin = label.startsWith('GHIN');
+  const gps = label.includes('GPS');
+  const tone = ghin ? '#D4AF37' : gps ? '#10B981' : '#F4F7F5';
+  const background = ghin ? 'rgba(212, 175, 55, 0.16)' : gps ? 'rgba(16, 185, 129, 0.16)' : '#131715';
+  const border = ghin || gps ? tone : 'rgba(255,255,255,0.22)';
   return (
     <span
       className="inline-flex min-h-[28px] max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
-      style={{ borderColor: tone, color: tone }}
+      style={{ borderColor: border, color: tone, backgroundColor: background }}
     >
       {label}
     </span>

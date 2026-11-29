@@ -1335,14 +1335,14 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         holesOf={displayHoleCount}
         catalog={finderCatalog}
         creatorForm={creatorOpen ? (
-          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-2xl border border-white/10 bg-[#121514] p-4">
-            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm" />
-            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm" />
+          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-3xl border border-white/10 bg-[#131715] p-4">
+            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm" />
+            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm" />
             <div className="grid grid-cols-2 gap-2">
-              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm tabular-nums" />
-              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-2xl border border-white/10 bg-[#060807] px-3 text-sm tabular-nums" />
+              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
+              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
             </div>
-            <button type="submit" className="min-h-[44px] w-full rounded-2xl bg-[#10B981] text-sm font-semibold text-[#060807]">Save course</button>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]">Save course</button>
           </form>
         ) : null}
       />

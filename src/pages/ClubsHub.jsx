@@ -67,18 +67,37 @@ function TabBar({ tab, setTab }) {
   );
 }
 
+function biasYards(club) {
+  const left = finite(club?.dispersion_left_yards ?? club?.miss_left_yards ?? club?.dispersionLeft);
+  const right = finite(club?.dispersion_right_yards ?? club?.miss_right_yards ?? club?.dispersionRight);
+  if (left == null && right == null) return null;
+  return Math.round((right || 0) - (left || 0));
+}
+
 function SgRow({ club, maxAbs }) {
   const value = sgOf(club);
-  const color = value == null ? 'rgba(255,255,255,0.2)' : value >= 0 ? '#10B981' : '#EF4444';
+  const color = value == null ? 'rgba(255,255,255,0.2)' : value > 0.05 ? '#10B981' : value < -0.05 ? '#EF4444' : '#FACC15';
   const width = value == null || !maxAbs ? 0 : Math.min(100, (Math.abs(value) / maxAbs) * 100);
   const label = value == null ? EM : `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
+  const bias = biasYards(club);
+  const biasWidth = bias == null ? 0 : Math.min(100, Math.abs(bias) * 4);
   return (
-    <div className="flex min-h-[44px] items-center gap-3">
-      <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
-      <div className="h-2 flex-1 rounded-full bg-white/10">
-        <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+    <div className="min-h-[44px] py-1">
+      <div className="flex items-center gap-3">
+        <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
+        <div className="h-2 flex-1 rounded-full bg-white/10">
+          <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+        </div>
+        <div className="num-display w-12 text-right text-sm" style={{ color }}>{label}</div>
       </div>
-      <div className="num-display w-12 text-right text-sm">{label}</div>
+      <div className="mt-1 flex items-center gap-3 pl-14">
+        <div className="h-1.5 flex-1 rounded-full bg-white/10">
+          <div className="h-1.5 rounded-full" style={{ width: `${biasWidth}%`, backgroundColor: bias == null ? 'transparent' : bias > 0 ? '#FACC15' : '#EF4444' }} />
+        </div>
+        <div className="num-display w-16 text-right text-[11px] text-white/70">
+          {bias == null ? `Bias ${EM}` : `Bias ${bias > 0 ? '+' : ''}${bias}`}
+        </div>
+      </div>
     </div>
   );
 }
@@ -110,7 +129,7 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
 
       {tab === 'Distance' ? (
         <div className="space-y-3">
-          <div className="flex rounded-full border border-white/10 bg-[#121514] p-1">
+          <div className="flex rounded-full border border-white/10 bg-[#131715] p-1">
             {[
               { id: 'distance', label: 'Smart Distance' },
               { id: 'range', label: 'Smart Range' },
@@ -119,14 +138,14 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
-                className={`min-h-[44px] flex-1 rounded-full text-xs font-semibold ${mode === item.id ? 'bg-[#10B981] text-[#060807]' : 'text-white/70'}`}
+                className={`min-h-[44px] flex-1 rounded-full text-xs font-semibold active:scale-[0.98] ${mode === item.id ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white/70'}`}
               >
                 {item.label}
               </button>
             ))}
           </div>
           {ranked.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/70">
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
               No clubs in the bag yet. Add one below.
             </div>
           ) : ranked.map((club) => {
@@ -134,7 +153,7 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
             const shots = shotCount(club);
             const width = yards == null || !maxYard ? 0 : Math.max(6, (yards / maxYard) * 100);
             return (
-              <article key={club.id || shortName(club)} className="rounded-2xl border border-white/10 bg-[#121514] px-3 py-3">
+              <article key={club.id || shortName(club)} className="rounded-3xl border border-white/10 bg-[#131715] px-3 py-3">
                 <div className="flex min-h-[44px] items-center gap-3">
                   <div className="w-12 text-sm font-bold">{shortName(club)}</div>
                   <div className="min-w-0 flex-1">
@@ -149,7 +168,7 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
               </article>
             );
           })}
-          <details className="rounded-2xl border border-white/10 bg-[#121514] p-3">
+          <details className="rounded-3xl border border-white/10 bg-[#131715] p-3">
             <summary className="min-h-[44px] cursor-pointer text-sm font-semibold">Add or edit clubs</summary>
             <StockBag clubs={bag} setClubs={setClubs} />
           </details>
@@ -159,19 +178,19 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
       {tab === 'Performance' ? (
         <div className="space-y-3">
           {withSg.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/70">
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
               No strokes gained yet. Club strokes gained show up here after rounds log them.
             </div>
           ) : (
             <>
-              <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
-                <h2 className="text-sm font-bold">Your Weapons</h2>
+              <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+                <h2 className="text-sm font-bold text-[#10B981]">Your Weapons</h2>
                 <div className="mt-2 space-y-1">
                   {weapons.map((club) => <SgRow key={`weapon-${club.id}`} club={club} maxAbs={maxAbs} />)}
                 </div>
               </section>
-              <section className="rounded-2xl border border-white/10 bg-[#121514] p-4">
-                <h2 className="text-sm font-bold">Needs Attention</h2>
+              <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+                <h2 className="text-sm font-bold text-[#EF4444]">Needs Attention</h2>
                 {attentionRows.length === 0 ? (
                   <p className="mt-2 text-sm text-white/60">Not enough clubs with strokes gained to split a bottom three.</p>
                 ) : (

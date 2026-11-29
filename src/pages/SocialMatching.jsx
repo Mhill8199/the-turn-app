@@ -616,7 +616,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
 
       {panel === 'tees' ? (
         <div className="space-y-3">
-          <form onSubmit={redeemSeat} className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: '#0B0D0C', borderColor: 'rgba(255,255,255,0.16)', color: '#F8F7F4' }}>
+          <form onSubmit={redeemSeat} className="rounded-3xl border border-white/10 p-4 space-y-3" style={{ backgroundColor: '#131715', color: '#F8F7F4' }}>
             <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }} htmlFor="seat-code">
               Foursome seat code
             </label>
@@ -628,12 +628,12 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
               autoCapitalize="characters"
               className={`${inputClass} tabular-nums`}
             />
-            <button type="submit" className="w-full min-h-[44px] rounded-2xl text-sm font-semibold" style={{ backgroundColor: '#10B981', color: '#0B0D0C' }}>
+            <button type="submit" className="w-full min-h-[44px] rounded-full text-sm font-semibold active:scale-[0.98]" style={{ backgroundColor: '#10B981', color: '#0B0D0C' }}>
               Join Foursome
             </button>
           </form>
 
-          <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+          <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-xs">
                 <span className="mb-1 block" style={{ color: 'var(--text-secondary)' }}>Course</span>
@@ -660,15 +660,15 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="w-full min-h-[44px] rounded-2xl text-sm font-semibold text-white"
-              style={{ backgroundColor: '#10B981' }}
+              className="w-full min-h-[44px] rounded-full text-sm font-semibold active:scale-[0.98]"
+              style={{ backgroundColor: '#10B981', color: '#0B0D0C' }}
             >
               Post Open Round
             </button>
           </div>
 
           {visibleLobbies.length === 0 ? (
-            <div className="rounded-3xl border p-4 text-sm" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
               {remoteReady || lobbies.length > 0
                 ? 'No open tee times match these filters.'
                 : 'No open tee times yet. Post a round and share the seat code.'}
@@ -678,7 +678,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
             const mine = joinedByMe(lobby);
             const when = formatWhen(lobby.tee_time);
             return (
-              <article key={lobby.id} className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: '#0B0D0C', borderColor: 'rgba(255,255,255,0.16)', color: '#F8F7F4' }}>
+              <article key={lobby.id} className="rounded-3xl border border-white/10 bg-[#131715] p-4 space-y-3 text-[#F8F7F4]">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h2 className="text-base font-semibold truncate">{lobby.course_name || 'Course name pending'}</h2>
@@ -713,7 +713,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
                   <button
                     type="button"
                     onClick={() => launchLobby(lobby)}
-                    className="w-full min-h-[44px] rounded-2xl text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-full text-sm font-semibold active:scale-[0.98]"
                     style={{ backgroundColor: '#10B981', color: '#0B0D0C' }}
                   >
                     Launch into Round
@@ -736,11 +736,11 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
       ) : (
         <div className="space-y-3">
           {!feedReady ? (
-            <div className="rounded-3xl border p-4 text-sm" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
               Loading clubhouse…
             </div>
           ) : feed.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#121514] p-4 text-sm text-white/60">
+            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
               No rounds yet
             </div>
           ) : feed.map((row, index) => {
@@ -750,7 +750,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
             const strokes = firstField(row, ['strokes', 'total_strokes', 'score']);
             const summary = firstField(row, ['summary', 'note', 'body', 'headline']);
             return (
-              <article key={row.id || `activity-${index}`} className="space-y-3 rounded-2xl border border-white/10 bg-[#121514] p-4 text-white">
+              <article key={row.id || `activity-${index}`} className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4 text-white">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-white/50">Round Activity</div>
@@ -758,7 +758,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
                     {course ? <p className="text-sm">{course}</p> : null}
                     {when ? <p className="text-sm tabular-nums text-white/60">{when}</p> : null}
                   </div>
-                  <div className="num-display shrink-0 rounded-full bg-[#10B981] px-3 py-2 text-sm font-bold text-[#060807]">
+                  <div className="num-display shrink-0 rounded-full bg-[#10B981] px-3 py-2 text-sm font-bold text-[#0B0D0C]">
                     {strokes == null || strokes === '' ? '\u2014' : strokes}
                   </div>
                 </div>
