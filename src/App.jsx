@@ -8,9 +8,12 @@ import { useAuth } from './context/AuthContext';
 import { useUnits } from './utils/distanceUnits';
 import { LanguageSelector, useLanguage } from './i18n/LanguageContext';
 import { supabase } from './lib/supabase';
-import CourseLayout, { readRoundSession } from './pages/CourseLayout';
+import CourseLayout, { readRoundSession, writeRoundSession } from './pages/CourseLayout';
 import HomeHub from './pages/HomeHub';
 import ClubsHub from './pages/ClubsHub';
+import CoursesHub from './pages/CoursesHub';
+import RoundStart from './components/RoundStart';
+import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
 import SocialMatching from './pages/SocialMatching';
 import AuthModal from './components/AuthModal';
@@ -18,7 +21,7 @@ import OnboardingModal from './components/OnboardingModal';
 import BetaGateAndFeedback from './components/BetaGateAndFeedback';
 import DeleteAccountSection from './components/DeleteAccountSection';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 function SmartGlassesHud({ clubs }) {
   const [targetYards, setTargetYards] = useState(165);
@@ -78,10 +81,9 @@ function tabFromLocation() {
   if (path === '/play') return { tab: 'play', socialView };
   if (path === '/courses') return { tab: 'courses', socialView };
   if (path === '/social' || path === '/foursome') return { tab: 'social', socialView };
-  if (path === '/prep' || path === '/fit') return { tab: 'prep', socialView };
+  if (path === '/clubs' || path === '/prep' || path === '/fit') return { tab: 'clubs', socialView };
   if (path === '/account') return { tab: 'account', socialView };
-  if (params.get('invite') || params.get('crew')) return { tab: 'social', socialView: 'tees' };
-  return { tab: 'home', socialView };
+  return { tab: 'player', socialView };
 }
 
 function readSavedCourseName() {
@@ -95,13 +97,15 @@ function readSavedCourseName() {
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
-  const { user, profile, loading: authLoading, signOut, refreshProfile } = useAuth();
+  const { user, profile, loading: authLoading, signOut, refreshProfile, saveProfile } = useAuth();
   const { distanceUnit, toggleDistanceUnit, tabularNumsClass } = useUnits();
   const { t } = useLanguage();
   const [courseHole, setCourseHole] = useState(null);
-  const [activeTab, setActiveTab] = useState(() => tabFromLocation().tab);
-  const [socialView, setSocialView] = useState(() => tabFromLocation().socialView);
-  const [roundLive, setRoundLive] = useState(() => Boolean(readRoundSession()?.active));
+  const [activeTab, setActiveTab] = useState('player');
+  const [socialView, setSocialView] = useState('tees');
+  const [isRoundActive, setIsRoundActive] = useState(false);
+  const [roundCourse, setRoundCourse] = useState(null);
+  const [roundLive, setRoundLive] = useState(false);
   const [savedCourseName, setSavedCourseName] = useState(readSavedCourseName);
   const [socialLaunch, setSocialLaunch] = useState(null);
   const [demoPro, setDemoPro] = useState(false);
@@ -116,11 +120,7 @@ export default function App() {
   const [wearableOpen, setWearableOpen] = useState(false);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [tokenStatus, setTokenStatus] = useState('');
-  const [onboardingOpen, setOnboardingOpen] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('invite') || params.get('crew') || params.get('upgrade')) return false;
-    return localStorage.getItem('the-turn-onboarded') !== 'true';
-  });
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const [clubs, setClubs] = useState(() => {
     try {
@@ -153,20 +153,34 @@ export default function App() {
   }, [studentPass]);
 
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (event) => {
       const next = tabFromLocation();
-      setActiveTab(next.tab);
+      if (next.tab === 'play' && event.state?.round) {
+        setActiveTab('play');
+        setIsRoundActive(true);
+        return;
+      }
+      setIsRoundActive(false);
+      setActiveTab(next.tab === 'play' ? 'player' : next.tab);
       setSocialView(next.socialView);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  useLayoutEffect(() => {
+    const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    if (path === '/privacy-policy' || path === '/hud') return;
+    if (path === '/play' || path === '/cart-hud') {
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
   useEffect(() => {
-    if (activeTab !== 'home') return;
+    if (activeTab !== 'player') return;
     setRoundLive(Boolean(readRoundSession()?.active));
     setSavedCourseName(readSavedCourseName());
-  }, [activeTab]);
+  }, [activeTab, isRoundActive]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -299,8 +313,8 @@ const handleStartCheckout = async () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 size={22} className="animate-spin" style={{ color: 'var(--accent-emerald)' }} />
+      <div className="min-h-screen flex items-center justify-center bg-[#0B0D0C] text-white">
+        <p className="text-2xl font-bold tracking-tight">THE TURN</p>
       </div>
     );
   }
@@ -309,7 +323,7 @@ const handleStartCheckout = async () => {
     return <AuthModal required onClose={() => {}} />;
   }
 
-  if (window.location.pathname === '/cart-hud') {
+  if (window.location.pathname === '/cart-hud' && isRoundActive) {
     return <OnCourseHoleHUD />;
   }
 
@@ -318,15 +332,20 @@ const handleStartCheckout = async () => {
   }
 
   const goTo = (tab, view) => {
+    if (tab === 'play') {
+      setIsRoundActive(false);
+      setActiveTab('play');
+      window.history.pushState({}, '', '/play');
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     if (tab === 'social') params.set('view', view === 'feed' ? 'feed' : 'tees');
     else params.delete('view');
     const paths = {
-      home: '/',
-      play: '/play',
+      player: '/',
+      clubs: '/clubs',
       courses: '/courses',
       social: '/social',
-      prep: '/prep',
       account: '/account',
     };
     const path = paths[tab] || '/';
@@ -335,12 +354,83 @@ const handleStartCheckout = async () => {
     if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
       window.history.pushState({}, '', nextUrl);
     }
+    setIsRoundActive(false);
     setActiveTab(tab);
     if (tab === 'social') setSocialView(view === 'feed' ? 'feed' : 'tees');
-    if (tab === 'home') {
+    if (tab === 'player') {
       setRoundLive(Boolean(readRoundSession()?.active));
       setSavedCourseName(readSavedCourseName());
     }
+  };
+
+  const courseHasPoint = (course) => Number.isFinite(Number(course?.lat)) && Number.isFinite(Number(course?.lon));
+
+  const beginRound = (course, partners) => {
+    const name = String(course?.name || '').trim();
+    const id = course?.id || course?.publicId || (name ? `course-${name}` : '');
+    if (!name && !id) {
+      goTo('play');
+      return;
+    }
+    const saved = {
+      ...course,
+      id,
+      name: name || 'Saved course',
+      publicId: course?.publicId || '',
+    };
+    try {
+      localStorage.setItem('the-turn-selected-course', JSON.stringify(saved));
+    } catch {
+      // The launch payload still opens this course.
+    }
+    setRoundCourse(saved);
+    setSocialLaunch({
+      token: `${id}-${Date.now()}`,
+      courseId: id,
+      publicId: saved.publicId,
+      courseName: saved.name,
+      lat: saved.lat,
+      lon: saved.lon,
+      partners: Array.isArray(partners) ? partners : [],
+      holes: Array.isArray(course?.holes) ? course.holes : [],
+    });
+    setActiveTab('play');
+    if (!courseHasPoint(saved)) {
+      setIsRoundActive(false);
+      window.history.pushState({}, '', '/play');
+      return;
+    }
+    const existing = readRoundSession();
+    if (!(existing?.active && existing.courseId === id)) {
+      writeRoundSession({
+        active: true,
+        holeIdx: existing?.courseId === id && Number.isFinite(Number(existing?.holeIdx)) ? existing.holeIdx : 0,
+        courseId: id,
+      });
+    }
+    setIsRoundActive(true);
+    window.history.pushState({ round: true }, '', '/play');
+  };
+
+  const leaveRound = ({ end = false } = {}) => {
+    if (end) writeRoundSession(null);
+    setIsRoundActive(false);
+    setActiveTab('player');
+    setRoundLive(Boolean(readRoundSession()?.active));
+    setSavedCourseName(readSavedCourseName());
+    window.history.pushState({}, '', '/');
+  };
+
+  const chooseHome = async (course) => {
+    const record = writeHomeCourse({
+      publicId: course?.publicId || course?.id || '',
+      name: course?.name,
+      city: course?.city || '',
+      state: course?.state || '',
+      lat: course?.lat,
+      lon: course?.lon,
+    });
+    if (record) await saveProfile?.({ home_course: record, display_name: profile?.display_name });
   };
 
   const studentPassActive = Boolean(studentPass?.verified) && Boolean(studentPass?.expiresAt) && new Date(studentPass.expiresAt) > new Date();
@@ -349,7 +439,7 @@ const handleStartCheckout = async () => {
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#0B0D0C] pb-[env(safe-area-inset-bottom)] text-white">
-      {activeTab !== 'play' && activeTab !== 'home' ? (
+      {activeTab !== 'play' && activeTab !== 'player' && !isRoundActive ? (
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#0B0D0C]/90 px-4 py-2 backdrop-blur-md">
           <span className="text-sm font-bold tracking-tight">THE TURN</span>
           <div className="flex items-center gap-1.5">
@@ -366,7 +456,7 @@ const handleStartCheckout = async () => {
         </header>
       ) : null}
 
-      <main className={`flex-1 ${activeTab === 'play' ? 'px-0 pt-0' : 'px-4 pt-4'}`}>
+      <main className={`flex-1 ${isRoundActive || activeTab === 'play' ? 'px-0 pt-0' : 'px-4 pt-4'}`}>
         {upgradeBanner && (
           <div className="mb-3 p-3 rounded-xl border text-xs font-semibold flex items-center justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-emerald)', color: 'var(--accent-emerald)' }}>
             <span>{upgradeBanner}</span>
@@ -374,15 +464,7 @@ const handleStartCheckout = async () => {
           </div>
         )}
 
-        {activeTab === 'home' && (
-          <HomeHub
-            roundInProgress={roundLive}
-            courseName={savedCourseName}
-            onPlayRound={() => goTo('play')}
-            onOpenAccount={() => goTo('account')}
-          />
-        )}
-        {activeTab === 'play' && (
+        {isRoundActive && courseHasPoint(roundCourse) ? (
           <CourseLayout
             mode="play"
             clubs={clubs}
@@ -391,23 +473,42 @@ const handleStartCheckout = async () => {
             onOpenWearable={() => { setTokenStatus(''); setWearableOpen(true); }}
             onActiveHole={setCourseHole}
             onOpenSocial={() => goTo('social', 'tees')}
-            onExitHome={() => goTo('home')}
+            onExitHome={() => leaveRound()}
+            onRoundFinished={() => leaveRound({ end: true })}
             onOpenCourses={() => goTo('courses')}
             launchRequest={socialLaunch}
             onLaunchConsumed={() => setSocialLaunch(null)}
           />
-        )}
-        {activeTab === 'courses' && (
-          <CourseLayout
-            mode="finder"
-            clubs={clubs}
-            isPro={isPro}
-            onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
-            onOpenWearable={() => { setTokenStatus(''); setWearableOpen(true); }}
-            onPlayCourse={() => goTo('play')}
+        ) : null}
+        {!isRoundActive && activeTab === 'player' && (
+          <HomeHub
+            roundInProgress={roundLive}
+            courseName={savedCourseName}
+            homeCourse={readHomeCourse()}
+            onPlayRound={() => {
+              const session = readRoundSession();
+              let course = null;
+              try {
+                course = JSON.parse(localStorage.getItem('the-turn-selected-course') || 'null');
+              } catch {
+                course = null;
+              }
+              beginRound(course?.name || course?.id ? course : { id: session?.courseId, name: savedCourseName || 'Saved course' });
+            }}
+            onOpenAccount={() => goTo('account')}
+            onSetHome={() => goTo('courses')}
           />
         )}
-        {activeTab === 'social' && (
+        {!isRoundActive && activeTab === 'play' && (
+          <RoundStart onConfirm={(course) => beginRound(course)} />
+        )}
+        {!isRoundActive && activeTab === 'courses' && (
+          <CoursesHub
+            onPlay={(course) => beginRound(course)}
+            onSetHome={(course) => { chooseHome(course); }}
+          />
+        )}
+        {!isRoundActive && activeTab === 'social' && (
           <SocialMatching
             initialPanel={socialView}
             onViewChange={(view) => {
@@ -420,12 +521,17 @@ const handleStartCheckout = async () => {
               setSocialView(view === 'feed' ? 'feed' : 'tees');
             }}
             onLaunchRound={(lobby) => {
-              setSocialLaunch(lobby);
-              goTo('play');
+              beginRound({
+                id: lobby.courseId || `lobby-${lobby.lobbyId || lobby.token}`,
+                publicId: lobby.courseId || '',
+                name: lobby.courseName,
+                lat: lobby.lat,
+                lon: lobby.lon,
+              }, lobby.partners);
             }}
           />
         )}
-        {activeTab === 'prep' && (
+        {!isRoundActive && activeTab === 'clubs' && (
           <ClubsHub
             clubs={clubs}
             setClubs={setClubs}
@@ -433,10 +539,21 @@ const handleStartCheckout = async () => {
             onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
           />
         )}
-        {activeTab === 'account' && user && (
+        {!isRoundActive && activeTab === 'account' && user && (
           <div className="rounded-3xl border p-5 space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
             <h2 className="font-bold text-base">Account</h2>
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Signed in as {user.email}</p>
+            {readHomeCourse()?.name ? (
+              <p className="text-sm text-[#D4AF37]">{readHomeCourse().name}</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => goTo('courses')}
+                className="min-h-[44px] rounded-full border border-[#D4AF37] px-3 text-sm font-semibold text-[#D4AF37]"
+              >
+                Set Home Course
+              </button>
+            )}
             {betaAccess === 'full' && (
               <div className="rounded-2xl border p-3 space-y-1" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}>
                 <h3 className="text-sm font-bold">Beta Cohort Full — Join Waitlist</h3>
@@ -489,7 +606,7 @@ const handleStartCheckout = async () => {
           </div>
         )}
 
-        <div className={`text-center pt-1 flex flex-col items-center gap-2 ${activeTab === 'play' ? 'pb-4' : 'pb-28'}`}>
+        <div className={`text-center pt-1 flex flex-col items-center gap-2 ${isRoundActive ? 'hidden' : 'pb-28'}`}>
           <div className="flex items-center justify-center gap-4">
             <a href="/hud" className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100">
               <Glasses size={12} /> Glasses /HUD
@@ -498,7 +615,7 @@ const handleStartCheckout = async () => {
               <ShieldCheck size={12} /> Solis Noir LLC • {t('privacy')}
             </a>
           </div>
-          {activeTab !== 'home' && <VeteranOwnedBadge compact />}
+          {activeTab !== 'player' && !isRoundActive && <VeteranOwnedBadge />}
         </div>
       </main>
 
@@ -506,7 +623,7 @@ const handleStartCheckout = async () => {
         <OnboardingModal
           clubs={clubs}
           setClubs={setClubs}
-          onComplete={() => { setOnboardingOpen(false); goTo('home'); }}
+          onComplete={() => { setOnboardingOpen(false); goTo('player'); }}
           onClose={() => { localStorage.setItem('the-turn-onboarded', 'true'); setOnboardingOpen(false); }}
         />
       )}
@@ -767,19 +884,19 @@ const handleStartCheckout = async () => {
 
       <BetaGateAndFeedback
         activeTab={activeTab}
-        holeNumber={activeTab === 'play' ? courseHole : null}
+        holeNumber={isRoundActive ? courseHole : null}
         onBetaAccess={setBetaAccess}
       />
 
-      {activeTab !== 'play' ? (
-        <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-[#131715]/90 px-1.5 py-1 shadow-lg backdrop-blur-xl">
+      {!isRoundActive ? (
+        <nav className="fixed bottom-4 inset-x-4 z-40 pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-[#131715]/95 px-1.5 py-1 shadow-lg backdrop-blur-xl">
             {[
-              { id: 'home', label: t('player'), icon: UserRound },
-              { id: 'prep', label: t('clubs'), icon: Briefcase },
-              { id: 'courses', label: t('courses'), icon: MapPin },
-              { id: 'social', label: t('social'), icon: Users, sub: t('foursome') },
-              { id: 'play', label: t('startRound'), icon: Play, accent: true },
+              { id: 'player', label: 'Player', icon: UserRound },
+              { id: 'clubs', label: 'Clubs', icon: Briefcase },
+              { id: 'courses', label: 'Courses', icon: MapPin },
+              { id: 'social', label: 'Foursome', icon: Users },
+              { id: 'play', label: 'Start Round', icon: Play, accent: true },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -797,11 +914,7 @@ const handleStartCheckout = async () => {
                   }`}
                 >
                   <Icon size={16} />
-                  {tab.sub ? (
-                    <span>{tab.label}<span className="block">{tab.sub}</span></span>
-                  ) : (
-                    <span className="max-w-full truncate">{tab.label}</span>
-                  )}
+                  <span className="max-w-full truncate">{tab.label}</span>
                   {active && !tab.accent ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-[#10B981]" /> : null}
                 </button>
               );

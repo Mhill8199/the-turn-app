@@ -26,9 +26,7 @@ const DOS_LAGOS = { lat: 33.8229, lon: -117.5214 };
 const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
 const GOLF_TAGS = ['fairway', 'hole', 'green', 'bunker', 'water_hazard'];
 
-function mapboxToken() {
-  return String(import.meta.env.VITE_MAPBOX_TOKEN ?? '').trim();
-}
+const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN?.trim() || '';
 
 function mapboxStyleUrl(token) {
   return `${MAPBOX_STYLE}?access_token=${token}`;
@@ -1481,8 +1479,8 @@ export default function SatelliteHoleMap({
     if (!container) return undefined;
     let map;
     let cancelled = false;
-    const token = mapboxToken();
-    const usingMapbox = token.length > 0;
+    const token = mapboxToken;
+    const usingMapbox = Boolean(token);
     if (usingMapbox) installMapboxRtlPlugin();
 
     const start = anchorRef.current || MAP_FALLBACK;
@@ -1570,14 +1568,23 @@ export default function SatelliteHoleMap({
         commitPinRef.current(point);
       });
       map.on('error', (event) => {
-        try {
-          if (cancelled) return;
-          const raw = String(event?.error?.message || 'map tile warning');
-          const safe = raw.replace(/access_token=[^&\s]+/gi, 'access_token=redacted');
-          console.warn(safe);
-          if (/WebGL|Failed to initialize/i.test(raw)) setMapError(safe);
-        } catch {
-          console.warn('map tile warning');
+        if (cancelled) return;
+        const raw = String(event?.error?.message || 'Map could not load');
+        const safe = raw
+          .replace(/pk\.[A-Za-z0-9._-]+/g, '')
+          .replace(/access_token=[^&\s]+/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 140) || 'Map could not load';
+        setMapError(safe);
+        if (!usingMapbox) return;
+        if (/401|403|unauthorized|forbidden|invalid token|Not Authorized/i.test(raw)) {
+          try {
+            map.setStyle(esriImageryStyle());
+            setMapError('Satellite style unavailable. Showing imagery fallback.');
+          } catch {
+            setMapError(safe);
+          }
         }
       });
 
@@ -1640,12 +1647,12 @@ export default function SatelliteHoleMap({
           bearing: holeFrame.bearing,
           pitch: 0,
           padding: HOLE_FIT_PADDING,
-          duration: 550,
+          duration: 500,
         });
         lastFramedHoleKeyRef.current = frameKey;
         framedVectorRef.current = 'geometry';
-      } catch (error) {
-        console.warn(error?.message || 'fitBounds skipped');
+      } catch {
+        setMapError('Could not frame this hole.');
       }
       return;
     }
@@ -1679,16 +1686,16 @@ export default function SatelliteHoleMap({
     }
     safeResize(map);
     try {
-      map.fitBounds(new maplibregl.LngLatBounds([west, south], [east, north]), {
-        bearing: 0,
+        map.fitBounds(new maplibregl.LngLatBounds([west, south], [east, north]), {
+        bearing: tee && green ? bearingBetween(tee, green) : 0,
         pitch: 0,
         padding: HOLE_FIT_PADDING,
-        duration: 550,
+        duration: 500,
       });
       lastFramedHoleKeyRef.current = frameKey;
       framedVectorRef.current = plainSig;
-    } catch (error) {
-      console.warn(error?.message || 'fitBounds skipped');
+    } catch {
+      setMapError('Could not frame this hole.');
     }
   }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height]);
 
@@ -1951,7 +1958,7 @@ export default function SatelliteHoleMap({
   return (
     <section
       className={fullscreen
-        ? 'fixed inset-0 z-40 h-[100dvh] w-screen overflow-hidden bg-[#0B0D0C]'
+        ? 'absolute inset-0 h-full w-full overflow-hidden bg-[#0B0D0C]'
         : 'relative w-full max-w-md overflow-hidden rounded-2xl border'}
       style={fullscreen ? undefined : { backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       aria-label="Satellite hole map"
@@ -1965,10 +1972,10 @@ export default function SatelliteHoleMap({
         </div>
       )}
 
-      <div className={fullscreen ? 'fixed inset-0 h-[100dvh] w-screen' : 'relative h-[320px] w-full'}>
+      <div className={fullscreen ? 'absolute inset-0 h-full w-full' : 'relative h-[320px] w-full'}>
         <div
           ref={mapElRef}
-          className={fullscreen ? 'fixed inset-0 h-[100dvh] w-screen' : 'h-full w-full'}
+          className="absolute inset-0 h-full w-full"
           style={{ backgroundColor: '#0B0D0C' }}
         />
 
@@ -2097,11 +2104,16 @@ export default function SatelliteHoleMap({
         </div>
         )}
 
-        {!mapReady && !mapError && (
+        {!mapboxToken && (
+          <div className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-2xl border border-white/10 bg-[#0B0D0C]/92 px-3 py-2 text-center text-xs leading-snug text-white">
+            Set VITE_MAPBOX_TOKEN in your environment to enable satellite hole maps
+          </div>
+        )}
+        {!mapReady && !mapError && mapboxToken && (
           <div className="absolute left-3 top-1/2 text-xs font-semibold text-white/80">Loading satellite…</div>
         )}
         {mapError && (
-          <div className="absolute left-3 right-3 top-1/2 rounded-xl bg-[#0B0D0C]/90 px-3 py-2 text-xs text-white">{mapError}</div>
+          <div className="pointer-events-none absolute left-3 top-3 z-30 max-w-[70%] rounded-full border border-white/15 bg-[#0B0D0C]/90 px-3 py-1 text-[11px] text-white">{mapError}</div>
         )}
         <p className="sr-only">{featureStatus}. {clubName ? `${clubName} to target.` : ''}</p>
       </div>

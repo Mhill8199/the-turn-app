@@ -37,7 +37,7 @@ const TROPHY_CARDS = [
   {
     id: 'tr1',
     title: 'First Break-80 Round',
-    course: 'Dos Lagos Golf Club • 78 (+6)',
+    course: 'Logged round',
     rarity: 'PLATINUM FOIL',
     gradient: 'from-emerald-400 via-teal-200 to-amber-300',
   },

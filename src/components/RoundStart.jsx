@@ -10,7 +10,7 @@ export default function RoundStart({ onConfirm }) {
     <div className="space-y-4 pb-4 text-white">
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Play</p>
-        <h1 className="text-2xl font-bold tracking-tight">Start Round</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Choose Course to Start</h1>
         <p className="mt-1 text-sm text-white/60">Confirm the course before the round opens.</p>
       </div>
       <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">

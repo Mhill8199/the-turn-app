@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 import { wipePhotoVault } from '../utils/localPhotoVault';
 
 const KNOWN_APP_DATABASES = [
@@ -13,7 +14,7 @@ function clearTurnLocalStorage() {
   const keys = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
-    if (key && key.startsWith('the-turn-')) keys.push(key);
+    if (key && key.startsWith('the-turn-') && key !== 'the-turn-auth-token') keys.push(key);
   }
   keys.forEach((key) => localStorage.removeItem(key));
 }
@@ -95,7 +96,7 @@ async function wipeAllAppDatabases() {
 }
 
 export default function DeleteAccountSection() {
-  const [localBusy, setLocalBusy] = useState(false);
+  const { signOut } = useAuth();
   const [localNotice, setLocalNotice] = useState('');
   const [localError, setLocalError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -157,7 +158,7 @@ export default function DeleteAccountSection() {
       /* Storage can throw in private mode. */
     }
     try {
-      await supabase.auth.signOut();
+      await signOut();
     } catch {
       /* Session may already be invalid after the account is removed. */
     }

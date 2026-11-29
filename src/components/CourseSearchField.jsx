@@ -2,17 +2,28 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { searchGolfCourses } from '../utils/courseGeometryService';
 import { sortByDistance } from '../utils/globalCourseCatalog';
+import { isSavedHome, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
 
 function courseKey(course, index) {
   return `${course?.publicId || 'pub'}-${course?.id || 'id'}-${course?.lat ?? 'lat'}-${course?.lon ?? 'lon'}-${index}`;
 }
 
+function distanceLabel(course) {
+  const miles = Number(course?.distanceMiles);
+  if (!Number.isFinite(miles)) return '';
+  return `${miles.toFixed(1)} mi`;
+}
+
 export default function CourseSearchField({
   selected = null,
   onSelect,
+  onPlay,
+  onHomeSaved,
+  mode = 'search',
   placeholder = 'Select a Golf Course...',
   autoFocus = false,
 }) {
+  const home = useHomeCourse();
   const [query, setQuery] = useState(selected?.name || '');
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState([]);
@@ -99,23 +110,54 @@ export default function CourseSearchField({
           ) : null}
           {!searching && results.length === 0 ? (
             <p className="px-2 py-3 text-sm text-white/60">No courses match that search.</p>
-          ) : results.map((course, index) => (
-            <button
-              key={courseKey(course, index)}
-              type="button"
-              onClick={() => {
-                onSelect?.(course);
-                setQuery(course.name || '');
-                setOpen(false);
-              }}
-              className="min-h-[44px] w-full rounded-2xl px-3 py-2 text-left active:scale-[0.98]"
-            >
-              <span className="block text-sm font-semibold text-white">{course.name}</span>
-              <span className="block text-[11px] text-white/55">
-                {[course.city, course.state].filter(Boolean).join(', ') || 'Location pending'}
-              </span>
-            </button>
-          ))}
+          ) : results.map((course, index) => {
+            const homeRow = isSavedHome(course, home);
+            const place = [course.city, course.state].filter(Boolean).join(', ') || 'Location pending';
+            const distance = distanceLabel(course);
+            return (
+              <div key={courseKey(course, index)} className="flex items-center gap-2 rounded-2xl px-2 py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mode === 'select-home') {
+                      const saved = saveHomeCourse(course);
+                      onHomeSaved?.(saved || course);
+                      return;
+                    }
+                    onSelect?.(course);
+                    setQuery(course.name || '');
+                    setOpen(false);
+                  }}
+                  className="min-w-0 flex-1 py-1 text-left"
+                >
+                  <span className="block truncate text-sm font-semibold text-white">{course.name}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-white/55">
+                    <span>{place}</span>
+                    {distance ? (
+                      <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[#10B981]">{distance}</span>
+                    ) : null}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const saved = saveHomeCourse(course);
+                    if (mode === 'select-home') onHomeSaved?.(saved || course);
+                  }}
+                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-[#D4AF37]' : 'border border-[#D4AF37] text-[#D4AF37]'}`}
+                >
+                  {homeRow ? '★ Home' : 'Set Home'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPlay?.(course)}
+                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C] active:scale-[0.98]"
+                >
+                  Play
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>

@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { STARTER_COURSES, fetchCoursesNear, sortByDistance } from '../utils/globalCourseCatalog';
 import { searchGolfCourses } from '../utils/courseGeometryService';
-import { readHomeCourse } from '../utils/homeCourse';
+import { isSavedHome, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
 
 const EM = '\u2014';
 const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -196,8 +196,8 @@ export default function CoursesHub({
   const passport = useMemo(() => loadPassport(catalog), [catalog]);
   const plotted = passport.played.filter((course) => Number.isFinite(course.lat) && Number.isFinite(course.lon));
   const trimmed = query.trim();
-  const savedHome = readHomeCourse();
-  const turf = savedHome || passport.mostPlayed;
+  const savedHome = useHomeCourse();
+  const turf = savedHome;
 
   useEffect(() => {
     if (controlled || trimmed.length < 2) {
@@ -329,21 +329,20 @@ export default function CoursesHub({
               {busy ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
             </div>
           ) : browseRows.map((course, index) => {
-            const place = placeOf?.(course) || '';
-            const distance = distanceOf?.(course) || '';
+            const place = [course.city, course.state].filter(Boolean).join(', ') || placeOf?.(course) || '';
+            const presetMiles = Number(course.distanceMiles);
+            const distance = distanceOf?.(course) || (Number.isFinite(presetMiles) ? `${presetMiles.toFixed(1)} mi` : '');
             const holes = holesOf?.(course);
-            const title = place && place !== 'Location Pending' ? `${course.name} • ${place}` : course.name;
+            const homeRow = isSavedHome(course, savedHome);
             return (
               <article
-                key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.osmId || 'osm'}-${index}`}
-                className="flex items-center gap-3 rounded-3xl border border-white/10 bg-[#131715] p-3"
+                key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.lat ?? 'lat'}-${course.lon ?? 'lon'}-${index}`}
+                className="flex items-center gap-2 rounded-3xl border border-white/10 bg-[#131715] p-3"
               >
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-semibold leading-snug">{title}</h2>
+                  <h2 className="text-sm font-semibold leading-snug">{course.name}</h2>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
-                    {course.publicId ? (
-                      <span className="max-w-full truncate text-[10px] tabular-nums text-white/45">{course.publicId}</span>
-                    ) : null}
+                    {place ? <span className="text-[11px] text-white/60">{place}</span> : null}
                     {distance ? (
                       <span className="num-display rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10B981]">{distance}</span>
                     ) : null}
@@ -352,22 +351,20 @@ export default function CoursesHub({
                     ) : null}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onPlay?.(course)}
-                    className="min-h-[44px] rounded-full bg-[#10B981] px-4 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
-                  >
-                    Play
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetHome?.(course)}
-                    className="min-h-[44px] rounded-full border border-[#D4AF37] px-3 text-[11px] font-semibold text-[#D4AF37] active:scale-[0.98]"
-                  >
-                    Set as Home Course
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => saveHomeCourse(course)}
+                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-[#D4AF37]' : 'border border-[#D4AF37] text-[#D4AF37]'}`}
+                >
+                  {homeRow ? '★ Home' : 'Set Home'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPlay?.(course)}
+                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
+                >
+                  Play
+                </button>
               </article>
             );
           })}

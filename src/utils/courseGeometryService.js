@@ -255,6 +255,12 @@ export async function hydrateGolfCourse(course, { signal } = {}) {
   return withCenters(stored, normalized);
 }
 
+export function hydrateCourse(publicId, options) {
+  const id = String(publicId || '').trim();
+  if (!id) return Promise.resolve(null);
+  return hydrateGolfCourse({ publicId: id, id: `gi-${id}` }, options);
+}
+
 export async function fetchGreenSlope(identifiers = {}) {
   const data = await invokeProxy({
     action: 'slope',

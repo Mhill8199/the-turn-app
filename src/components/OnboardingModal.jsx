@@ -2,11 +2,10 @@
 import { Compass, Briefcase, Shirt, ChevronRight, ChevronLeft, Check, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { COURSE_PRESETS } from '../lib/weatherPhysics';
-import { saveUserProfile } from '../utils/userProfile';
 import { writeHomeCourse } from '../utils/homeCourse';
 
 export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }) {
-  const { user, saveProfile } = useAuth();
+  const { saveProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [driverCarry, setDriverCarry] = useState(clubs[0]?.carry_yards || 265);
   const [sevenIronCarry, setSevenIronCarry] = useState(
@@ -56,7 +55,7 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
       club_distances: clubs,
       ...(homeCourse?.name ? { home_course: homeCourse } : {}),
     };
-    const persist = user?.id ? saveProfile?.(profilePatch) : saveUserProfile(user?.id, profilePatch);
+    const persist = saveProfile?.(profilePatch);
     Promise.resolve(persist).finally(() => onComplete?.());
   };
 
@@ -141,11 +140,18 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
                 <button
                   key={course.id}
                   type="button"
-                  onClick={() => setHomeCourseId(course.id)}
+                  onClick={() => setHomeCourse({
+                    publicId: course.id,
+                    name: course.name,
+                    city: course.city,
+                    state: course.state,
+                    lat: course.lat,
+                    lon: course.lon,
+                  })}
                   className="w-full text-left p-3 rounded-xl border transition flex items-center justify-between"
                   style={{
                     backgroundColor: 'var(--bg-elevated)',
-                    borderColor: homeCourseId === course.id ? 'var(--accent-emerald)' : 'var(--border-subtle)',
+                    borderColor: homeCourse?.publicId === course.id ? 'var(--accent-emerald)' : 'var(--border-subtle)',
                   }}
                 >
                   <div>

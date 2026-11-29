@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, Settings, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Settings, Trophy, X } from 'lucide-react';
+import CourseSearchField from '../components/CourseSearchField';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
 import { useAuth } from '../context/AuthContext';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
+import { useHomeCourse } from '../utils/homeCourse';
 
 const EM = '\u2014';
 const FOCUS_KEYS = ['DRIVING', 'APPR', 'SHORT', 'PUTTING'];
@@ -209,7 +211,7 @@ function Ring({ label, value, color = '#10B981' }) {
   );
 }
 
-export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount }) {
+export default function HomeHub({ roundInProgress = false, courseName = '', homeCourse = null, onPlayRound, onOpenAccount, onSetHome }) {
   const { user, profile } = useAuth();
   const [roundsOpen, setRoundsOpen] = useState(false);
   const rounds = useMemo(() => collectRounds(), []);
@@ -286,6 +288,13 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
             </span>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={onSetHome}
+              className="num-display inline-flex min-h-[44px] items-center rounded-full border border-[#D4AF37] bg-[#131715] px-3 text-xs text-[#D4AF37] active:scale-[0.98]"
+            >
+              {homeCourse?.name || 'Set Home Course'}
+            </button>
             <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs active:scale-[0.98]">
               Goal {goal == null ? EM : goal}
             </span>

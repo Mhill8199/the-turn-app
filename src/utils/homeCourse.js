@@ -1,4 +1,8 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
+
 export const HOME_COURSE_KEY = 'turn_home_course';
+export const HOME_COURSE_EVENT = 'turn:home-course-updated';
 
 function finite(value) {
   const number = Number(value);
@@ -39,7 +43,69 @@ export function writeHomeCourse(course) {
   } catch {
     // The in-memory profile still holds the club for this session.
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(HOME_COURSE_EVENT, { detail: record }));
+  }
   return record;
+}
+
+export function coursePublicId(course) {
+  return String(course?.publicId || course?.id || '').trim();
+}
+
+export function isSavedHome(course, home) {
+  const saved = String(home?.publicId || '').trim();
+  const id = coursePublicId(course);
+  return Boolean(saved) && Boolean(id) && saved === id;
+}
+
+async function pushHomeCourse(record) {
+  if (!record?.name) return;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const userId = data?.session?.user?.id;
+    if (!userId) return;
+    const core = {
+      id: userId,
+      home_course_id: record.publicId || null,
+      home_course_name: record.name,
+      home_course_city: record.city || null,
+      home_course_state: record.state || null,
+    };
+    const full = {
+      ...core,
+      home_course_lat: record.lat,
+      home_course_lon: record.lon,
+    };
+    const first = await supabase.from('profiles').upsert(full, { onConflict: 'id' });
+    if (!first.error) return;
+    await supabase.from('profiles').upsert(core, { onConflict: 'id' });
+  } catch {
+    // The local course stays saved when the profile columns are missing.
+  }
+}
+
+export function saveHomeCourse(course) {
+  const record = writeHomeCourse({
+    publicId: coursePublicId(course),
+    name: course?.name,
+    city: course?.city || '',
+    state: course?.state || '',
+    lat: course?.lat,
+    lon: course?.lon,
+  });
+  if (record) void pushHomeCourse(record);
+  return record;
+}
+
+export function useHomeCourse() {
+  const [home, setHome] = useState(() => readHomeCourse());
+  useEffect(() => {
+    const apply = () => setHome(readHomeCourse());
+    window.addEventListener(HOME_COURSE_EVENT, apply);
+    return () => window.removeEventListener(HOME_COURSE_EVENT, apply);
+  }, []);
+  return home;
 }
 
 export function homeCourseFromProfile(profile) {

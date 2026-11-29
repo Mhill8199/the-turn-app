@@ -78,7 +78,7 @@ export default function FoursomeHub({ isPro = false, onOpenPaywall, onRequireAut
   const liveStats = computeLiveRoundStats();
 
   const [roundId, setRoundId] = useState(initialInviteId);
-  const [course, setCourse] = useState(liveStats?.courseName || 'Dos Lagos Golf Club');
+  const [course, setCourse] = useState(liveStats?.courseName || '');
   const [teeTime, setTeeTime] = useState('Saturday - 7:00 AM');
   const [sideGame, setSideGame] = useState('$5 Nassau (Auto-Press)');
   const [skinValue, setSkinValue] = useState(5);
@@ -290,7 +290,7 @@ export default function FoursomeHub({ isPro = false, onOpenPaywall, onRequireAut
 
   const inviteUrl = roundId
     ? `${window.location.origin}/?invite=${roundId}`
-    : `${window.location.origin}/?invite=dos-lagos-7am`;
+    : `${window.location.origin}/`;
 
   const smsBody = encodeURIComponent(
     `Tee time locked for ${course} (${teeTime}). Side game: ${sideGame}. Tap IN & lock your outfit on The Turn: ${inviteUrl}`

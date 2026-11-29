@@ -41,7 +41,7 @@ import {
   normalizeCourseName,
 } from '../utils/globalCourseCatalog';
 import { loadPlayableGeometry, placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
-import { hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
+import { hydrateCourse, searchGolfCourses } from '../utils/courseGeometryService';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
 import CoursesHub from './CoursesHub';
@@ -717,8 +717,12 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         return next;
       });
     };
-    const load = activeCourse?.publicId
-      ? hydrateGolfCourse(activeCourse, { signal: controller.signal })
+    const holes = activeCourse?.holes;
+    const needsHydration = !Array.isArray(holes)
+      || holes.length === 0
+      || !holes.some((hole) => hole?.teeCenter || hole?.greenCenter);
+    const load = activeCourse?.publicId && needsHydration
+      ? hydrateCourse(activeCourse.publicId, { signal: controller.signal })
         .then((geo) => {
           if (geo?.holes?.length) {
             apply(geo);

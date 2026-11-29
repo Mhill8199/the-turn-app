@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Share2 } from 'lucide-react';
 import { COURSE_PRESETS } from '../lib/weatherPhysics';
+import { readHomeCourse } from '../utils/homeCourse';
 import { useUnits } from '../utils/distanceUnits';
 
 const DEMO_HOLES = [
@@ -20,7 +21,8 @@ function loadLiveCard() {
     const scoresMap = JSON.parse(localStorage.getItem('the-turn-scores-v2') || '{}');
     const customCourses = JSON.parse(localStorage.getItem('the-turn-custom-courses') || '[]');
     const allCourses = [...customCourses, ...COURSE_PRESETS];
-    const homeId = localStorage.getItem('the-turn-home-course');
+    const home = readHomeCourse();
+    const homeId = home?.publicId || '';
 
     let best = null;
     for (const [courseKey, holeMap] of Object.entries(scoresMap)) {
