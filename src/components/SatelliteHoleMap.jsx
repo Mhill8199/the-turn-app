@@ -653,7 +653,7 @@ function setSourceData(map, id, data) {
  *          hole-approach-carry, hole-approach-green,
  *          hole-shots-line,
  *          hole-dispersion-fill, hole-dispersion-line
- * hole-fairways is created even when Overpass returns no fairway polygons.
+ * hole-fairways is created even when the hole has no fairway polygon.
  */
 function ensureOverlayLayers(map) {
   if (!map?.getStyle?.() || map.getSource('hole-fairways')) return;
