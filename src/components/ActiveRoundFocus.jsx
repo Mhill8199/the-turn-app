@@ -58,6 +58,8 @@ export default function ActiveRoundFocus({
   handicap,
   scoreLabel = 'E',
   onEndRound,
+  onExitHome,
+  onOpenScorecard,
   centerYards,
   frontYards,
   backYards,
@@ -154,6 +156,15 @@ export default function ActiveRoundFocus({
       <div className="fixed inset-0 z-30 h-[100dvh] w-screen">{children}</div>
 
       <header className="pointer-events-auto absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0B0D0C]/90 px-2 pb-1.5 pt-[max(0.35rem,env(safe-area-inset-top))] backdrop-blur-md">
+        {onExitHome ? (
+          <button
+            type="button"
+            onClick={onExitHome}
+            className="mb-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-sm font-semibold text-white"
+          >
+            Exit to Home
+          </button>
+        ) : null}
         <div className="flex items-center gap-1.5">
           <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
             {holes.map((number) => {
@@ -173,12 +184,14 @@ export default function ActiveRoundFocus({
               );
             })}
           </div>
-          <div
+          <button
+            type="button"
+            onClick={onOpenScorecard}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white px-2 text-sm font-bold tabular-nums text-[#10B981]"
-            aria-label={`Score ${scoreLabel}`}
+            aria-label={`Open live scorecard, ${scoreLabel}`}
           >
             {scoreLabel}
-          </div>
+          </button>
           <button
             type="button"
             onClick={onEndRound}

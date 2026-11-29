@@ -2,16 +2,16 @@
 import JuniorStudentPassModal from './components/JuniorStudentPassModal';
 import OnCourseHoleHUD from './components/OnCourseHoleHUD';
 import VeteranOwnedBadge from './components/VeteranOwnedBadge';
-import { Sun, Moon, Shirt, Compass, Briefcase, Users, Handshake, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound } from 'lucide-react';
+import { Sun, Moon, Shirt, Home, Flag, MapPin, Users, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound } from 'lucide-react';
 import { useTheme } from './context/ThemeContext';
 import { useAuth } from './context/AuthContext';
 import { useUnits } from './utils/distanceUnits';
 import { LanguageSelector, useLanguage } from './i18n/LanguageContext';
 import { supabase } from './lib/supabase';
 import PrepWardrobe from './pages/PrepWardrobe';
-import CourseLayout from './pages/CourseLayout';
+import CourseLayout, { readRoundSession } from './pages/CourseLayout';
+import HomeHub from './pages/HomeHub';
 import StockBag, { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
-import FoursomeHub from './pages/FoursomeHub';
 import SocialMatching from './pages/SocialMatching';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
@@ -71,16 +71,38 @@ function SmartGlassesHud({ clubs }) {
   );
 }
 
+function tabFromLocation() {
+  const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+  const socialView = params.get('view') === 'feed' ? 'feed' : 'tees';
+  if (path === '/play') return { tab: 'play', socialView };
+  if (path === '/courses') return { tab: 'courses', socialView };
+  if (path === '/social' || path === '/foursome') return { tab: 'social', socialView };
+  if (path === '/prep' || path === '/fit') return { tab: 'prep', socialView };
+  if (path === '/account') return { tab: 'account', socialView };
+  if (params.get('invite') || params.get('crew')) return { tab: 'social', socialView: 'tees' };
+  return { tab: 'home', socialView };
+}
+
+function readSavedCourseName() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('the-turn-selected-course') || 'null');
+    return parsed?.name || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { user, profile, loading: authLoading, signOut, refreshProfile } = useAuth();
   const { distanceUnit, toggleDistanceUnit, tabularNumsClass } = useUnits();
   const { t } = useLanguage();
   const [courseHole, setCourseHole] = useState(null);
-  const [activeTab, setActiveTab] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('invite') || params.get('crew') ? 'foursome' : 'course';
-  });
+  const [activeTab, setActiveTab] = useState(() => tabFromLocation().tab);
+  const [socialView, setSocialView] = useState(() => tabFromLocation().socialView);
+  const [roundLive, setRoundLive] = useState(() => Boolean(readRoundSession()?.active));
+  const [savedCourseName, setSavedCourseName] = useState(readSavedCourseName);
   const [socialLaunch, setSocialLaunch] = useState(null);
   const [demoPro, setDemoPro] = useState(false);
   const [paywallFeature, setPaywallFeature] = useState(null);
@@ -129,6 +151,22 @@ export default function App() {
       localStorage.setItem('the-turn-student-pass', JSON.stringify(studentPass));
     }
   }, [studentPass]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = tabFromLocation();
+      setActiveTab(next.tab);
+      setSocialView(next.socialView);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'home') return;
+    setRoundLive(Boolean(readRoundSession()?.active));
+    setSavedCourseName(readSavedCourseName());
+  }, [activeTab]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -279,6 +317,32 @@ const handleStartCheckout = async () => {
     return <SmartGlassesHud clubs={clubs} />;
   }
 
+  const goTo = (tab, view) => {
+    const params = new URLSearchParams(window.location.search);
+    if (tab === 'social') params.set('view', view === 'feed' ? 'feed' : 'tees');
+    else params.delete('view');
+    const paths = {
+      home: '/',
+      play: '/play',
+      courses: '/courses',
+      social: '/social',
+      prep: '/prep',
+      account: '/account',
+    };
+    const path = paths[tab] || '/';
+    const search = params.toString();
+    const nextUrl = `${path}${search ? `?${search}` : ''}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.pushState({}, '', nextUrl);
+    }
+    setActiveTab(tab);
+    if (tab === 'social') setSocialView(view === 'feed' ? 'feed' : 'tees');
+    if (tab === 'home') {
+      setRoundLive(Boolean(readRoundSession()?.active));
+      setSavedCourseName(readSavedCourseName());
+    }
+  };
+
   const studentPassActive = Boolean(studentPass?.verified) && Boolean(studentPass?.expiresAt) && new Date(studentPass.expiresAt) > new Date();
   const isPro = profile?.tier === 'tour_pro' || demoPro || studentPassActive || profile?.is_beta_tester === true;
   const leadClub = clubs[1] || clubs[0];
@@ -344,7 +408,7 @@ const handleStartCheckout = async () => {
 
           <button
             type="button"
-            onClick={() => setAccountOpen(true)}
+            onClick={() => goTo('account')}
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg border"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
             title="Account"
@@ -372,36 +436,82 @@ const handleStartCheckout = async () => {
           </div>
         )}
 
-        {activeTab === 'course' && (
+        {activeTab === 'home' && (
+          <HomeHub
+            roundInProgress={roundLive}
+            courseName={savedCourseName}
+            onPlayRound={() => goTo('play')}
+            onFindCourse={() => goTo('courses')}
+            onFoursome={() => goTo('social', 'tees')}
+            onSocialClub={() => goTo('social', 'feed')}
+            onPrep={() => goTo('prep')}
+          />
+        )}
+        {activeTab === 'play' && (
           <CourseLayout
+            mode="play"
             clubs={clubs}
             isPro={isPro}
             onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
             onOpenWearable={() => { setTokenStatus(''); setWearableOpen(true); }}
             onActiveHole={setCourseHole}
-            onOpenSocial={() => setActiveTab('social')}
+            onOpenSocial={() => goTo('social', 'tees')}
+            onExitHome={() => goTo('home')}
+            onOpenCourses={() => goTo('courses')}
             launchRequest={socialLaunch}
             onLaunchConsumed={() => setSocialLaunch(null)}
           />
         )}
+        {activeTab === 'courses' && (
+          <CourseLayout
+            mode="finder"
+            clubs={clubs}
+            isPro={isPro}
+            onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
+            onOpenWearable={() => { setTokenStatus(''); setWearableOpen(true); }}
+            onPlayCourse={() => goTo('play')}
+          />
+        )}
         {activeTab === 'social' && (
           <SocialMatching
+            initialPanel={socialView}
             onLaunchRound={(lobby) => {
               setSocialLaunch(lobby);
-              setActiveTab('course');
+              goTo('play');
             }}
           />
         )}
-        {activeTab === 'bag' && <StockBag clubs={clubs} setClubs={setClubs} />}
-        {activeTab === 'foursome' && (
-          <FoursomeHub
-            isPro={isPro}
-            onOpenPaywall={(feat) => { setSelectedPlan('foursome'); setCheckoutError(''); setPaywallFeature(feat); }}
-            onRequireAuth={() => {}}
-          />
+        {activeTab === 'prep' && (
+          <div className="space-y-4">
+            <PrepWardrobe isPro={isPro} onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }} />
+            <StockBag clubs={clubs} setClubs={setClubs} />
+          </div>
         )}
-        {activeTab === 'prep' && <PrepWardrobe isPro={isPro} onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }} />}
+        {activeTab === 'account' && user && (
+          <div className="rounded-3xl border p-5 space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+            <h2 className="font-bold text-base">Account</h2>
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Signed in as {user.email}</p>
+            {betaAccess === 'full' && (
+              <div className="rounded-2xl border p-3 space-y-1" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}>
+                <h3 className="text-sm font-bold">Beta Cohort Full — Join Waitlist</h3>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  Founding beta spots are assigned from your account. This profile is on the waitlist, and the rest of The Turn stays open.
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="w-full min-h-[44px] rounded-2xl border text-sm font-semibold"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              {t('signOut')}
+            </button>
+            <DeleteAccountSection />
+          </div>
+        )}
 
+        {activeTab !== 'home' && (
         <div className="pt-3 pb-2 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
@@ -412,6 +522,7 @@ const handleStartCheckout = async () => {
             {t('scorecard')}
           </button>
         </div>
+        )}
         <div className="text-center pb-24 pt-1 flex flex-col items-center gap-2">
           <div className="flex items-center justify-center gap-4">
             <a href="/hud" className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100">
@@ -421,7 +532,7 @@ const handleStartCheckout = async () => {
               <ShieldCheck size={12} /> Solis Noir LLC • {t('privacy')}
             </a>
           </div>
-          <VeteranOwnedBadge compact />
+          {activeTab !== 'home' && <VeteranOwnedBadge compact />}
         </div>
       </main>
 
@@ -429,7 +540,7 @@ const handleStartCheckout = async () => {
         <OnboardingModal
           clubs={clubs}
           setClubs={setClubs}
-          onComplete={() => { setOnboardingOpen(false); setActiveTab('course'); }}
+          onComplete={() => { setOnboardingOpen(false); goTo('home'); }}
           onClose={() => { localStorage.setItem('the-turn-onboarded', 'true'); setOnboardingOpen(false); }}
         />
       )}
@@ -690,32 +801,35 @@ const handleStartCheckout = async () => {
 
       <BetaGateAndFeedback
         activeTab={activeTab}
-        holeNumber={activeTab === 'course' ? courseHole : null}
+        holeNumber={activeTab === 'play' ? courseHole : null}
         onBetaAccess={setBetaAccess}
       />
 
       <nav
-        className="app-bottom-nav sticky bottom-0 z-20 border-t px-2 pt-2 pb-[env(safe-area-inset-bottom)] grid grid-cols-5 gap-1 backdrop-blur-md"
+        className="app-bottom-nav sticky bottom-0 z-20 border-t px-1 pt-2 pb-[env(safe-area-inset-bottom)] grid grid-cols-6 gap-0.5 backdrop-blur-md"
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         {[
-          { id: 'course', label: t('course'), icon: Compass },
-          { id: 'bag', label: t('bag'), icon: Briefcase },
-          { id: 'foursome', label: t('foursome'), icon: Users },
-          { id: 'social', label: t('social'), icon: Handshake },
-          { id: 'prep', label: t('prep'), icon: Shirt },
+          { id: 'home', label: t('home'), icon: Home },
+          { id: 'play', label: t('play'), icon: Flag },
+          { id: 'courses', label: t('courses'), icon: MapPin },
+          { id: 'social', label: t('social'), icon: Users },
+          { id: 'prep', label: t('courseFit'), icon: Shirt },
+          { id: 'account', label: t('account'), icon: UserRound },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className="min-h-[44px] flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-medium leading-tight text-center transition"
+              onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
+              className="min-h-[44px] flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-medium leading-tight text-center transition"
               style={{ color: active ? 'var(--accent-emerald)' : 'var(--text-secondary)' }}
             >
-              <Icon size={18} className="mb-1" />
-              {tab.label}
+              <Icon size={16} className="mb-1" />
+              {tab.id === 'social' ? (
+                <span>{t('social')}<span className="block">{t('foursome')}</span></span>
+              ) : tab.label}
             </button>
           );
         })}

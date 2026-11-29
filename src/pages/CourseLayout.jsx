@@ -71,6 +71,7 @@ import {
 const CUSTOM_COURSES_KEY = 'the-turn-custom-courses';
 const SCORES_KEY = 'the-turn-scores-v2';
 const PINS_KEY = 'the-turn-miss-pins';
+const ROUND_ACTIVE_KEY = 'the-turn-round-active';
 
 const TEE_BOXES = [
   { id: 'tips', label: 'Tips', mult: 1.06, y: 294 },
@@ -192,6 +193,45 @@ function courseDistancePill(course, origin, distanceUnit) {
   return `${miles.toFixed(1)} mi`;
 }
 
+export function readRoundSession() {
+  try {
+    const raw = localStorage.getItem(ROUND_ACTIVE_KEY);
+    if (!raw) return null;
+    if (raw === '1') return { active: true, holeIdx: 0 };
+    const parsed = JSON.parse(raw);
+    if (parsed?.active) return parsed;
+  } catch {
+    // A bad session flag must not wipe the scorecard stored under its own key.
+  }
+  return null;
+}
+
+function writeRoundSession(session) {
+  try {
+    if (!session?.active) localStorage.removeItem(ROUND_ACTIVE_KEY);
+    else localStorage.setItem(ROUND_ACTIVE_KEY, JSON.stringify(session));
+  } catch {
+    // The selected course and scores stay in their own storage keys.
+  }
+}
+
+function uniqueByPublicIdentity(courses) {
+  const rows = [];
+  const seen = new Set();
+  for (const course of courses || []) {
+    if (!course || typeof course !== 'object') continue;
+    const publicId = course.publicId ? String(course.publicId) : '';
+    const id = course.id ? String(course.id) : '';
+    const key = publicId ? `public:${publicId}` : (id ? `id:${id}` : '');
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    rows.push(course);
+  }
+  return rows;
+}
+
 function readPinnedCourse() {
   try {
     const raw = localStorage.getItem('the-turn-selected-course');
@@ -236,7 +276,7 @@ function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
   );
 }
 
-export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, launchRequest, onLaunchConsumed }) {
+export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, mode = 'play' }) {
   const { distanceUnit, formatDistance, formatSpeed } = useUnits();
   const { lang } = useLanguage();
   const { user } = useAuth();
@@ -279,7 +319,11 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       return STARTER_COURSES[0].id;
     }
   });
-  const [holeIdx, setHoleIdx] = useState(0);
+  const [holeIdx, setHoleIdx] = useState(() => {
+    if (mode === 'finder') return 0;
+    const idx = Number(readRoundSession()?.holeIdx);
+    return Number.isFinite(idx) && idx >= 0 ? Math.round(idx) : 0;
+  });
   const [teeId, setTeeId] = useState('blue');
   const [activePinType, setActivePinType] = useState('target');
   const [selectedClubId, setSelectedClubId] = useState(clubs[1]?.id || clubs[0]?.id || '1');
@@ -323,7 +367,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   const [greenSlope, setGreenSlope] = useState('Back-to-Front');
   const [holeNote, setHoleNote] = useState('');
 
-  const [isRoundActive, setIsRoundActive] = useState(false);
+  const [isRoundActive, setIsRoundActive] = useState(() => mode !== 'finder' && Boolean(readRoundSession()?.active));
+  const [scorecardDrawerOpen, setScorecardDrawerOpen] = useState(false);
   const [courseGeometry, setCourseGeometry] = useState(null);
   const [liveYards, setLiveYards] = useState(null);
   const [shotLog, setShotLog] = useState({});
@@ -444,7 +489,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       setSearchingCourses(true);
       setGpsStatus(`Searching courses for "${query}"...`);
       const norm = normalizeCourseName(query);
-      const offlinePool = dedupeCourses([...customCourses, ...libraryCourses, ...STARTER_COURSES]);
+      const offlinePool = uniqueByPublicIdentity([...customCourses, ...libraryCourses, ...STARTER_COURSES]);
       const offline = norm
         ? offlinePool.filter((course) => `${normalizeCourseName(course?.name)}${normalizeCourseName(course?.city)}`.includes(norm))
         : [];
@@ -490,6 +535,11 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   useEffect(() => {
     localStorage.setItem(SCORES_KEY, JSON.stringify(scores));
   }, [scores]);
+
+  useEffect(() => {
+    if (mode === 'finder') return;
+    writeRoundSession(isRoundActive ? { active: true, holeIdx, courseId } : null);
+  }, [mode, isRoundActive, holeIdx, courseId]);
 
   useEffect(() => {
     localStorage.setItem(PINS_KEY, JSON.stringify(missPins));
@@ -561,6 +611,28 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     () => dedupeCourses([...recentRows, ...nearRows, ...searchRows]),
     [recentRows, nearRows, searchRows]
   );
+  const finderCatalog = useMemo(() => {
+    const pool = uniqueByPublicIdentity([
+      ...nearbyCourses,
+      ...customCourses,
+      ...libraryCourses,
+      ...STARTER_COURSES,
+    ]);
+    return sortByDistance(pool, gpsOrigin?.lat, gpsOrigin?.lon);
+  }, [nearbyCourses, customCourses, libraryCourses, gpsOrigin]);
+  const finderMatches = useMemo(() => {
+    const rows = uniqueByPublicIdentity(searchResults);
+    const lat = Number(gpsOrigin?.lat);
+    const lon = Number(gpsOrigin?.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return rows;
+    const milesOf = (course) => {
+      const preset = Number(course?.distanceMiles);
+      if (Number.isFinite(preset)) return preset;
+      const meters = haversineMeters(lat, lon, course?.lat, course?.lon);
+      return meters == null ? Number.POSITIVE_INFINITY : meters / 1609.344;
+    };
+    return [...rows].sort((a, b) => milesOf(a) - milesOf(b) || String(a?.name || '').localeCompare(String(b?.name || '')));
+  }, [searchResults, gpsOrigin]);
   const activeCourse = useMemo(() => {
     const listed = allCourses.find((course) => course.id === courseId);
     if (pinnedCourse?.id && pinnedCourse.id === courseId) {
@@ -1237,7 +1309,113 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     onLaunchConsumed?.();
   }, [launchRequest, allCourses, libraryCourses, selectCourse, onLaunchConsumed]);
 
-  if (isRoundActive) {
+  const playHere = (course) => {
+    selectCourse(course);
+    const id = course?.id || (course?.name ? `course-${normalizeCourseName(course.name)}` : '');
+    writeRoundSession({ active: true, holeIdx: 0, courseId: id });
+    onPlayCourse?.(course);
+  };
+
+  if (mode === 'finder') {
+    const query = courseSearch.trim();
+    const finderRows = query.length >= 2 ? finderMatches : finderCatalog;
+    return (
+      <div className="space-y-4 pb-[max(6rem,env(safe-area-inset-bottom))] text-white">
+        <section className="rounded-3xl border border-[#10B981]/50 bg-[#0B0D0C] p-4 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Golf Intelligence</p>
+          <h1 className="text-xl font-bold">Find a course nearby</h1>
+          <p className="text-sm text-white/70">City, state, and mileage. Nearest courses first. Same names stay listed when the public id differs.</p>
+        </section>
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
+            <input
+              type="text"
+              placeholder="City, state, or course name"
+              value={courseSearch}
+              onChange={(event) => setCourseSearch(event.target.value)}
+              className="w-full min-h-[44px] rounded-2xl border border-[#10B981]/60 bg-[#0B0D0C] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={requestNearMe}
+            disabled={gpsLoading}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-2xl bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C]"
+          >
+            {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
+            Near Me
+          </button>
+        </div>
+        {gpsStatus ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{gpsStatus}</p> : null}
+        <button
+          type="button"
+          onClick={openCustomCourse}
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[#10B981] text-sm font-semibold text-[#10B981]"
+        >
+          <Plus size={14} /> Add Custom Course
+        </button>
+        {creatorOpen ? (
+          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-3xl border border-white/15 bg-[#0B0D0C] p-4">
+            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm" />
+            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm" />
+            <div className="grid grid-cols-2 gap-2">
+              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm tabular-nums" />
+              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-2xl border border-white/15 bg-black px-3 text-sm tabular-nums" />
+            </div>
+            <button type="submit" className="min-h-[44px] w-full rounded-2xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Save course</button>
+          </form>
+        ) : null}
+        <div className="space-y-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+            {query.length >= 2 ? 'Search results' : 'Nearest courses'}
+          </div>
+          {finderRows.length === 0 ? (
+            <div className="rounded-3xl border border-white/10 bg-[#0B0D0C] p-4 text-sm text-white/60">
+              {searchingCourses || gpsLoading
+                ? 'Looking up public, private, resort, and municipal courses...'
+                : 'Type a city or course, or tap Near Me.'}
+            </div>
+          ) : finderRows.map((course, idx) => {
+            const place = explicitPlace(course);
+            const distance = courseDistancePill(course, gpsOrigin, distanceUnit);
+            const holes = displayHoleCount(course);
+            return (
+              <article
+                key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.osmId || 'osm'}-${idx}`}
+                className="flex items-center gap-3 rounded-3xl border border-white/15 bg-[#0B0D0C] p-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-sm font-semibold">{course.name}</h2>
+                  <p className="truncate text-[11px] text-white/60">{place}</p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {course.publicId ? (
+                      <span className="max-w-full truncate rounded-full border border-white/15 px-2 py-0.5 text-[10px] tabular-nums text-white/70">{course.publicId}</span>
+                    ) : null}
+                    {distance ? (
+                      <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#10B981]">{distance}</span>
+                    ) : null}
+                    {holes != null ? (
+                      <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] tabular-nums text-white/50">{holes} holes</span>
+                    ) : null}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => playHere(course)}
+                  className="min-h-[44px] shrink-0 rounded-2xl bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]"
+                >
+                  Play Here
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (isRoundActive && mode === 'play') {
     const shotKey = `${activeCourse.id}:${activeHole.number}`;
     const loggedPutts = rawEntry && typeof rawEntry === 'object' && Number.isFinite(Number(rawEntry.putts))
       ? Number(rawEntry.putts)
@@ -1245,6 +1423,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     const swingCount = (shotLog[shotKey] || []).length;
     const livePin = Number.isFinite(Number(liveYards?.pinYards)) ? Number(liveYards.pinYards) : null;
     return (
+      <>
       <ActiveRoundFocus
         holeNumber={activeHole.number}
         holeCount={layoutHoles.length === 9 ? 9 : 18}
@@ -1256,6 +1435,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         holeYards={activeHole.yards}
         handicap={activeHole.handicap}
         scoreLabel={scoreToParLabel(relPar, holesLogged)}
+        onExitHome={() => onExitHome?.()}
+        onOpenScorecard={() => setScorecardDrawerOpen(true)}
         onEndRound={() => {
           setPinTarget(null);
           setHoleView('hole');
@@ -1324,6 +1505,58 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
           }}
         />
       </ActiveRoundFocus>
+      {scorecardDrawerOpen ? (
+        <div className="fixed inset-0 z-[80] flex items-end bg-black/70" onClick={() => setScorecardDrawerOpen(false)}>
+          <div
+            className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0B0D0C] p-4 text-white"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[#10B981]">Live scorecard</h2>
+              <button type="button" onClick={() => setScorecardDrawerOpen(false)} className="min-h-[44px] rounded-2xl px-3 text-sm font-semibold" aria-label="Close scorecard">
+                Close
+              </button>
+            </div>
+            <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
+              <div className="rounded-2xl border border-white/10 p-2">
+                <div className="text-white/60">Strokes</div>
+                <div className="tabular-nums text-lg font-bold">{holesLogged ? totalStrokes : '—'}</div>
+              </div>
+              <div className="rounded-2xl border border-white/10 p-2">
+                <div className="text-white/60">To par</div>
+                <div className="tabular-nums text-lg font-bold">{scoreToParLabel(relPar, holesLogged)}</div>
+              </div>
+              <div className="rounded-2xl border border-white/10 p-2">
+                <div className="text-white/60">Putts</div>
+                <div className="tabular-nums text-lg font-bold">{holesLogged ? totalPutts : '—'}</div>
+              </div>
+            </div>
+            <div className="space-y-1">
+              {layoutHoles.map((hole) => {
+                const entry = courseScores[hole.number];
+                const strokes = entry == null ? '—' : (typeof entry === 'number' ? entry : entry.strokes);
+                const putts = entry == null ? '—' : (typeof entry === 'number' ? 2 : (entry.putts ?? 0));
+                const active = hole.number === activeHole.number;
+                return (
+                  <button
+                    key={`${activeCourse.id}-score-${hole.number}`}
+                    type="button"
+                    onClick={() => {
+                      const idx = layoutHoles.findIndex((item) => item.number === hole.number);
+                      if (idx >= 0) setHoleIdx(idx);
+                    }}
+                    className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3 text-sm ${active ? 'bg-[#10B981] text-[#0B0D0C]' : 'bg-white/5'}`}
+                  >
+                    <span className="font-semibold">Hole {hole.number} · Par {hole.par}</span>
+                    <span className="tabular-nums">{strokes} · {putts} putts</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      </>
     );
   }
 
@@ -1332,6 +1565,24 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
 
   return (
     <div className="space-y-4 pb-[max(6rem,env(safe-area-inset-bottom))]">
+      {onExitHome ? (
+        <button
+          type="button"
+          onClick={() => onExitHome()}
+          className="min-h-[44px] w-full rounded-3xl border border-white/15 bg-[#0B0D0C] text-sm font-semibold text-white"
+        >
+          Exit to Home
+        </button>
+      ) : null}
+      {onOpenCourses ? (
+        <button
+          type="button"
+          onClick={onOpenCourses}
+          className="min-h-[44px] w-full rounded-3xl border border-[#10B981] bg-[#0B0D0C] text-sm font-semibold text-[#10B981]"
+        >
+          Find a course nearby
+        </button>
+      ) : null}
       {showProximity ? (
         <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: '#0B0D0C', borderColor: '#D4AF37', color: '#F8F7F4' }}>
           <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>Queued course nearby</div>

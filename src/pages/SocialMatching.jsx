@@ -159,9 +159,9 @@ async function readRemoteLobbies() {
   };
 }
 
-export default function SocialMatching({ onLaunchRound }) {
+export default function SocialMatching({ onLaunchRound, initialPanel = 'tees' }) {
   const { user } = useAuth();
-  const [panel, setPanel] = useState('tees');
+  const [panel, setPanel] = useState(initialPanel === 'feed' ? 'feed' : 'tees');
   const [store, setStore] = useState(() => readStore());
   const [remoteReady, setRemoteReady] = useState(false);
   const [feed, setFeed] = useState([]);
@@ -183,6 +183,10 @@ export default function SocialMatching({ onLaunchRound }) {
     pace_preference: 'Ready golf',
     notes: '',
   });
+
+  useEffect(() => {
+    setPanel(initialPanel === 'feed' ? 'feed' : 'tees');
+  }, [initialPanel]);
 
   const persist = useCallback((next) => {
     setStore(next);
@@ -509,7 +513,7 @@ export default function SocialMatching({ onLaunchRound }) {
             border: '1px solid #10B981',
           }}
         >
-          Clubhouse Feed
+          Clubhouse & Partners
         </button>
       </div>
 
