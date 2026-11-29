@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, LocateFixed, Search } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { STARTER_COURSES } from '../utils/globalCourseCatalog';
+import { STARTER_COURSES, fetchCoursesNear, sortByDistance } from '../utils/globalCourseCatalog';
+import { searchGolfCourses } from '../utils/courseGeometryService';
+import { readHomeCourse } from '../utils/homeCourse';
 
 const EM = '\u2014';
 const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -57,8 +59,8 @@ function loadPassport(catalog) {
   const scores = readJson('the-turn-scores-v2', {});
   const custom = readJson('the-turn-custom-courses', []);
   const selected = readJson('the-turn-selected-course', null);
-  let homeId = '';
-  try { homeId = localStorage.getItem('the-turn-home-course') || ''; } catch { homeId = ''; }
+  const savedHome = readHomeCourse();
+  const homeId = savedHome?.publicId || '';
   const pool = [...(catalog || []), ...STARTER_COURSES, ...(Array.isArray(custom) ? custom : [])];
   if (selected?.id) pool.push(selected);
   const find = (id) => pool.find((course) => course && String(course.id) === String(id));
@@ -79,7 +81,9 @@ function loadPassport(catalog) {
       });
     }
   }
-  return { played, home: find(homeId) || null };
+  const home = savedHome || find(homeId) || null;
+  const mostPlayed = played.reduce((best, course) => (!best || course.holes > best.holes ? course : best), null);
+  return { played, home, mostPlayed };
 }
 
 function CourseCatalogMap({ points, active }) {
@@ -163,7 +167,7 @@ function CourseCatalogMap({ points, active }) {
 }
 
 export default function CoursesHub({
-  query = '',
+  query: queryProp = '',
   onQuery,
   onNearMe,
   gpsLoading = false,
@@ -173,15 +177,96 @@ export default function CoursesHub({
   creatorForm = null,
   rows = [],
   onPlay,
+  onSetHome,
   placeOf,
   distanceOf,
   holesOf,
   catalog = [],
 }) {
+  const controlled = typeof onQuery === 'function';
+  const [localQuery, setLocalQuery] = useState('');
+  const [localRows, setLocalRows] = useState([]);
+  const [localSearching, setLocalSearching] = useState(false);
+  const [localGpsLoading, setLocalGpsLoading] = useState(false);
+  const [localGpsStatus, setLocalGpsStatus] = useState('');
+  const [origin, setOrigin] = useState(null);
+  const [nearbyRows, setNearbyRows] = useState(null);
   const [tab, setTab] = useState('List');
+  const query = controlled ? queryProp : localQuery;
   const passport = useMemo(() => loadPassport(catalog), [catalog]);
   const plotted = passport.played.filter((course) => Number.isFinite(course.lat) && Number.isFinite(course.lon));
   const trimmed = query.trim();
+  const savedHome = readHomeCourse();
+  const turf = savedHome || passport.mostPlayed;
+
+  useEffect(() => {
+    if (controlled || trimmed.length < 2) {
+      setLocalRows([]);
+      setLocalSearching(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLocalSearching(true);
+      searchGolfCourses(trimmed, { signal: controller.signal, userLat: origin?.lat, userLon: origin?.lon })
+        .then((found) => {
+          if (controller.signal.aborted) return;
+          const list = Array.isArray(found) ? found.filter(Boolean) : [];
+          setLocalRows(origin ? sortByDistance(list, origin.lat, origin.lon) : list);
+        })
+        .catch((error) => {
+          if (error?.name !== 'AbortError') setLocalRows([]);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLocalSearching(false);
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [controlled, trimmed, origin]);
+
+  const browseRows = controlled
+    ? rows
+    : (trimmed.length >= 2 ? localRows : (nearbyRows || sortByDistance(STARTER_COURSES, origin?.lat, origin?.lon)));
+  const busy = controlled ? (searching || gpsLoading) : (localSearching || localGpsLoading);
+  const status = controlled ? gpsStatus : localGpsStatus;
+
+  const locate = () => {
+    if (controlled) {
+      onNearMe?.();
+      return;
+    }
+    if (!navigator.geolocation) {
+      setLocalGpsStatus('Geolocation is not available in this browser.');
+      return;
+    }
+    setLocalGpsLoading(true);
+    setLocalGpsStatus('Looking up courses near you...');
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        setOrigin({ lat, lon });
+        try {
+          const nearby = await fetchCoursesNear(lat, lon);
+          setNearbyRows(Array.isArray(nearby) ? nearby : []);
+          setLocalQuery('');
+          setLocalGpsStatus(nearby?.length ? `${nearby.length} courses nearby.` : 'No indexed courses nearby.');
+        } catch {
+          setLocalGpsStatus('Nearby lookup failed. Search by name still works.');
+        } finally {
+          setLocalGpsLoading(false);
+        }
+      },
+      () => {
+        setLocalGpsLoading(false);
+        setLocalGpsStatus('GPS is unavailable.');
+      },
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+    );
+  };
 
   return (
     <div className="space-y-3 pb-4 text-white">
@@ -207,21 +292,24 @@ export default function CoursesHub({
             type="text"
             placeholder="City, state, or course name"
             value={query}
-            onChange={(event) => onQuery?.(event.target.value)}
+            onChange={(event) => {
+              if (controlled) onQuery?.(event.target.value);
+              else setLocalQuery(event.target.value);
+            }}
             className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
           />
         </div>
         <button
           type="button"
-          onClick={onNearMe}
-          disabled={gpsLoading}
+          onClick={locate}
+          disabled={busy}
           className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C] active:scale-[0.98]"
         >
-          {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
           Near Me
         </button>
       </div>
-      {gpsStatus ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{gpsStatus}</p> : null}
+      {status ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{status}</p> : null}
 
       {tab === 'List' ? (
         <div className="space-y-2">
@@ -236,11 +324,11 @@ export default function CoursesHub({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
             {trimmed.length >= 2 ? 'Search results' : 'Nearest courses'}
           </div>
-          {rows.length === 0 ? (
+          {browseRows.length === 0 ? (
             <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
-              {searching || gpsLoading ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
+              {busy ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
             </div>
-          ) : rows.map((course, index) => {
+          ) : browseRows.map((course, index) => {
             const place = placeOf?.(course) || '';
             const distance = distanceOf?.(course) || '';
             const holes = holesOf?.(course);
@@ -264,13 +352,22 @@ export default function CoursesHub({
                     ) : null}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onPlay?.(course)}
-                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-4 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
-                >
-                  Play
-                </button>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onPlay?.(course)}
+                    className="min-h-[44px] rounded-full bg-[#10B981] px-4 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
+                  >
+                    Play
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSetHome?.(course)}
+                    className="min-h-[44px] rounded-full border border-[#D4AF37] px-3 text-[11px] font-semibold text-[#D4AF37] active:scale-[0.98]"
+                  >
+                    Set as Home Course
+                  </button>
+                </div>
               </article>
             );
           })}
@@ -297,13 +394,22 @@ export default function CoursesHub({
             ))}
             <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#D4AF37] bg-[#131715] p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">Home Turf</div>
-              {passport.home ? (
+              {turf ? (
                 <>
-                  <h3 className="mt-1 truncate text-sm font-semibold">{passport.home.name}</h3>
-                  <p className="text-[11px] text-white/60">{[passport.home.city, passport.home.state].filter(Boolean).join(', ') || EM}</p>
+                  <h3 className="mt-1 truncate text-sm font-semibold">{turf.name}</h3>
+                  <p className="text-[11px] text-white/60">{[turf.city, turf.state].filter(Boolean).join(', ') || EM}</p>
+                  {!savedHome && passport.mostPlayed ? (
+                    <p className="mt-1 text-[10px] text-white/45">Most played</p>
+                  ) : null}
                 </>
               ) : (
-                <p className="mt-1 text-sm text-white/70">No home course yet</p>
+                <button
+                  type="button"
+                  onClick={() => setTab('List')}
+                  className="mt-1 min-h-[44px] text-left text-sm font-semibold text-[#D4AF37]"
+                >
+                  Set Home Course
+                </button>
               )}
             </article>
           </div>

@@ -695,9 +695,30 @@ export async function searchCoursesByName(query, { signal } = {}) {
     return cachedNameMatches(trimmed);
   }
 
-  const deduped = dedupeCourses(found);
-  await rememberGlobalCourses(deduped);
-  return deduped;
+  const hits = keepDistinctSearchHits(found);
+  await rememberGlobalCourses(hits);
+  return hits;
+}
+
+function keepDistinctSearchHits(courses) {
+  const rows = [];
+  const seen = new Set();
+  for (const course of courses || []) {
+    if (!course?.name) continue;
+    const lat = Number(course.lat);
+    const lon = Number(course.lon);
+    const key = course.publicId
+      ? `p:${course.publicId}`
+      : (course.osmId
+        ? `o:${course.osmId}`
+        : (course.id
+          ? `id:${course.id}|${Number.isFinite(lat) ? lat.toFixed(4) : ''}|${Number.isFinite(lon) ? lon.toFixed(4) : ''}`
+          : `row:${rows.length}`));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(course);
+  }
+  return rows;
 }
 
 function withinRadius(course, lat, lon, radius) {

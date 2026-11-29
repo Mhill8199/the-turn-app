@@ -1,14 +1,18 @@
 ﻿import { useState } from 'react';
 import { Compass, Briefcase, Shirt, ChevronRight, ChevronLeft, Check, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { COURSE_PRESETS } from '../lib/weatherPhysics';
+import { saveUserProfile } from '../utils/userProfile';
+import { writeHomeCourse } from '../utils/homeCourse';
 
 export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }) {
+  const { user, saveProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [driverCarry, setDriverCarry] = useState(clubs[0]?.carry_yards || 265);
   const [sevenIronCarry, setSevenIronCarry] = useState(
     clubs.find((c) => c.club_type === '7-Iron')?.carry_yards || 165
   );
-  const [homeCourseId, setHomeCourseId] = useState(COURSE_PRESETS[0].id);
+  const [homeCourse, setHomeCourse] = useState(null);
   const [weatherPref, setWeatherPref] = useState('warm');
   const [vibePref, setVibePref] = useState('classic');
 
@@ -44,10 +48,16 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
 
   const finishOnboarding = () => {
     applyYardagesToBag();
-    localStorage.setItem('the-turn-home-course', homeCourseId);
+    if (homeCourse?.name) writeHomeCourse(homeCourse);
     localStorage.setItem('the-turn-fit-prefs', JSON.stringify({ weather: weatherPref, vibe: vibePref }));
     localStorage.setItem('the-turn-onboarded', 'true');
-    onComplete?.();
+    const profilePatch = {
+      onboarding_completed: true,
+      club_distances: clubs,
+      ...(homeCourse?.name ? { home_course: homeCourse } : {}),
+    };
+    const persist = user?.id ? saveProfile?.(profilePatch) : saveUserProfile(user?.id, profilePatch);
+    Promise.resolve(persist).finally(() => onComplete?.());
   };
 
   return (

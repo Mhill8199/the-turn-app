@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { COURSE_PRESETS } from '../lib/weatherPhysics';
 import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
 import { rewriteCachedTileRequest } from '../utils/tripQueue';
@@ -22,7 +21,7 @@ const LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DB_NAME = 'the-turn-course-cache';
 const STORE_NAME = 'courses';
 const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-const DOCUMENTED_DEFAULT = { lat: 33.8229, lon: -117.5214 };
+const MAP_FALLBACK = { lat: 39.5, lon: -98.5 };
 const DOS_LAGOS = { lat: 33.8229, lon: -117.5214 };
 const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
 const GOLF_TAGS = ['fairway', 'hole', 'green', 'bunker', 'water_hazard'];
@@ -229,8 +228,7 @@ function resolveCenter(center, hole, lat, lon) {
     validPoint(hole) ||
     validPoint(center) ||
     validPoint({ lat, lon }) ||
-    validPoint(COURSE_PRESETS?.[0]) ||
-    DOCUMENTED_DEFAULT
+    MAP_FALLBACK
   );
 }
 
@@ -1487,7 +1485,7 @@ export default function SatelliteHoleMap({
     const usingMapbox = token.length > 0;
     if (usingMapbox) installMapboxRtlPlugin();
 
-    const start = anchorRef.current || DOCUMENTED_DEFAULT;
+    const start = anchorRef.current || MAP_FALLBACK;
     map = new maplibregl.Map({
         container: mapElRef.current,
         style: usingMapbox ? mapboxStyleUrl(token) : esriImageryStyle(),

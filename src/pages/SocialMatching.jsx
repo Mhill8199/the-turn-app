@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, MapPin, Users, X } from 'lucide-react';
+import { readHomeCourse } from '../utils/homeCourse';
+import CourseSearchField from '../components/CourseSearchField';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import VerificationBadge, { resolveVerification } from '../components/VerificationBadge';
@@ -271,8 +273,10 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
   const [distanceFilter, setDistanceFilter] = useState('any');
   const [openOnly, setOpenOnly] = useState(true);
   const [origin, setOrigin] = useState(null);
+  const homeCourse = readHomeCourse();
+  const [draftCourse, setDraftCourse] = useState(homeCourse);
   const [draft, setDraft] = useState({
-    course_name: '',
+    course_name: homeCourse?.name || '',
     tee_time: '',
     spots_total: 4,
     pace_preference: 'Ready golf',
@@ -331,14 +335,14 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
   }, [refreshLobbies, refreshFeed]);
 
   useEffect(() => {
-    if (!navigator.geolocation) return undefined;
+    if (distanceFilter === 'any' || !navigator.geolocation) return undefined;
     navigator.geolocation.getCurrentPosition(
       (position) => setOrigin({ lat: position.coords.latitude, lon: position.coords.longitude }),
       () => {},
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
     );
     return undefined;
-  }, []);
+  }, [distanceFilter]);
 
   const lobbies = useMemo(
     () => (store.lobbies || [])
@@ -454,7 +458,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
 
   const postRound = async (event) => {
     event.preventDefault();
-    const courseName = draft.course_name.trim();
+    const courseName = (draftCourse?.name || draft.course_name).trim();
     const teeTime = draft.tee_time;
     if (!courseName || !teeTime) {
       setNotice('Add a course and a tee time.');
@@ -481,8 +485,8 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
       notes: draft.notes.trim(),
       seat_code: seatCode,
       host_id: user?.id || null,
-      lat: origin?.lat ?? null,
-      lon: origin?.lon ?? null,
+      lat: draftCourse?.lat ?? origin?.lat ?? null,
+      lon: draftCourse?.lon ?? origin?.lon ?? null,
       created_at: new Date().toISOString(),
       source: 'local',
     };
@@ -592,7 +596,7 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
           onClick={() => { setPanel('tees'); onViewChange?.('tees'); }}
           className={`min-h-[44px] flex-1 text-sm font-semibold ${panel === 'tees' ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
         >
-          Foursome Lobbies
+          Open Tee Times
         </button>
         <button
           type="button"
@@ -806,7 +810,14 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
             </div>
             <label className="block text-xs">
               <span className="mb-1 block text-white/70">Course</span>
-              <input required value={draft.course_name} onChange={(event) => setDraft((current) => ({ ...current, course_name: event.target.value }))} className={inputClass} placeholder="Course name" />
+              <CourseSearchField
+                selected={draftCourse}
+                onSelect={(course) => {
+                  setDraftCourse(course);
+                  setDraft((current) => ({ ...current, course_name: course?.name || '' }));
+                }}
+                placeholder="Select a Golf Course..."
+              />
             </label>
             <label className="block text-xs">
               <span className="mb-1 block text-white/70">Tee time</span>

@@ -207,7 +207,7 @@ export function readRoundSession() {
   return null;
 }
 
-function writeRoundSession(session) {
+export function writeRoundSession(session) {
   try {
     if (!session?.active) localStorage.removeItem(ROUND_ACTIVE_KEY);
     else localStorage.setItem(ROUND_ACTIVE_KEY, JSON.stringify(session));
@@ -277,7 +277,19 @@ function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
   );
 }
 
-export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, mode = 'play' }) {
+function courseFromLaunch(launchRequest) {
+  if (!launchRequest?.courseName && !launchRequest?.courseId) return null;
+  return {
+    id: launchRequest.courseId || `round-${launchRequest.token || Date.now()}`,
+    name: launchRequest.courseName || 'Saved course',
+    lat: launchRequest.lat,
+    lon: launchRequest.lon,
+    publicId: launchRequest.publicId || '',
+    holes: Array.isArray(launchRequest.holes) ? launchRequest.holes : [],
+  };
+}
+
+export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, onRoundFinished, mode = 'play' }) {
   const { distanceUnit, formatDistance, formatSpeed } = useUnits();
   const { lang, t } = useLanguage();
   const { user } = useAuth();
@@ -310,15 +322,15 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     }
   });
 
-  const [pinnedCourse, setPinnedCourse] = useState(() => readPinnedCourse());
+  const [pinnedCourse, setPinnedCourse] = useState(() => courseFromLaunch(launchRequest) || readPinnedCourse());
   const [courseId, setCourseId] = useState(() => {
+    const launched = courseFromLaunch(launchRequest);
+    if (launched?.id) return launched.id;
+    const session = mode === 'play' ? readRoundSession() : null;
+    if (session?.courseId) return session.courseId;
     const pinned = readPinnedCourse();
     if (pinned?.id) return pinned.id;
-    try {
-      return localStorage.getItem('the-turn-home-course') || STARTER_COURSES[0].id;
-    } catch {
-      return STARTER_COURSES[0].id;
-    }
+    return '';
   });
   const [holeIdx, setHoleIdx] = useState(() => {
     if (mode === 'finder') return 0;
@@ -368,7 +380,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   const [greenSlope, setGreenSlope] = useState('Back-to-Front');
   const [holeNote, setHoleNote] = useState('');
 
-  const [isRoundActive, setIsRoundActive] = useState(() => mode !== 'finder' && Boolean(readRoundSession()?.active));
+  const [isRoundActive, setIsRoundActive] = useState(() => mode === 'play');
   const [scorecardDrawerOpen, setScorecardDrawerOpen] = useState(false);
   const [courseGeometry, setCourseGeometry] = useState(null);
   const [liveYards, setLiveYards] = useState(null);
@@ -654,7 +666,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     if (courseId) {
       return ensurePlayableHoles({ id: courseId, name: 'Saved course', source: 'saved' });
     }
-    return ensurePlayableHoles(STARTER_COURSES[0]);
+    return { id: '', name: 'Select a Golf Course...', holes: [], source: 'unset' };
   }, [allCourses, courseId, pinnedCourse]);
 
   useEffect(() => {
@@ -699,7 +711,6 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         };
         try {
           localStorage.setItem('the-turn-selected-course', JSON.stringify(next));
-          localStorage.setItem('the-turn-home-course', next.id);
         } catch {
           // The in-memory pin still keeps this club for the session.
         }
@@ -817,7 +828,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     return () => { cancelled = true; };
   }, [activeCourse.lat, activeCourse.lon]);
 
-  const selectCourse = useCallback((course) => {
+  const selectCourse = useCallback((course, options = {}) => {
     if (!course?.id && !course?.name) return;
     const playable = ensurePlayableHoles({
       ...course,
@@ -841,11 +852,6 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       holes: playable.holes,
     };
     try {
-      localStorage.setItem('the-turn-home-course', playable.id);
-    } catch {
-      // The in-memory pin still keeps this selection for the session.
-    }
-    try {
       localStorage.setItem('the-turn-selected-course', JSON.stringify(savedCourse));
     } catch {
       // Home id is enough to reopen this course when the full record is still in memory.
@@ -854,7 +860,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     if (!isStarter) {
       setCustomCourses((prev) => [playable, ...prev.filter((item) => item.id !== playable.id)]);
     }
-    setHoleIdx(0);
+    if (!options.keepHole) setHoleIdx(0);
     setPickerOpen(false);
     rememberGlobalCourses([playable]).catch(() => {});
     const lat = Number(playable.lat);
@@ -1289,16 +1295,19 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       const known = [...allCourses, ...libraryCourses, ...STARTER_COURSES].find(
         (course) => String(course?.name || '').toLowerCase() === name.toLowerCase()
       );
+      const launchedId = known?.id || launchRequest.courseId || `lobby-${launchRequest.lobbyId || token}`;
+      const existing = readRoundSession();
+      const keepHole = Boolean(existing?.active) && existing.courseId === launchedId;
       if (known) {
-        selectCourse(known);
+        selectCourse(known, { keepHole });
       } else {
         selectCourse({
-          id: launchRequest.courseId || `lobby-${launchRequest.lobbyId || token}`,
+          id: launchedId,
           name,
           lat: launchRequest.lat,
           lon: launchRequest.lon,
           holes: Array.isArray(launchRequest.holes) ? launchRequest.holes : [],
-        });
+        }, { keepHole });
       }
     }
     const partnerLine = formatPartners(launchRequest.partners);
@@ -1375,7 +1384,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
           setPinTarget(null);
           setHoleView('hole');
           setStrategyOpen(false);
-          setIsRoundActive(false);
+          if (onRoundFinished) onRoundFinished();
+          else setIsRoundActive(false);
         }}
         centerYards={Number.isFinite(Number(liveYards?.centerYards)) ? Number(liveYards.centerYards) : activeHole.yards}
         frontYards={Number.isFinite(Number(liveYards?.frontYards)) ? Number(liveYards.frontYards) : frontYards}
@@ -1563,9 +1573,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
             onClick={() => {
               setRoundPartners('');
               setPinTarget(null);
-              if (activeCourse?.id === 'dos-lagos' || /dos\s*lagos/i.test(activeCourse?.name || '')) {
-                setHoleIdx(0);
-              }
+              setHoleIdx(0);
               setIsRoundActive(true);
             }}
             className="min-h-[44px] flex-1 rounded-2xl text-sm font-semibold text-white"
@@ -1671,7 +1679,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
                           : label === 'Search Results'
                             ? (searchingCourses ? 'Searching public, private, resort, and municipal courses...' : 'Type at least two letters to search worldwide.')
                             : label === 'Offline starters'
-                              ? 'Dos Lagos, Yucaipa, Oak Valley, and Glen Ivy stay available offline.'
+                              ? 'Saved starter courses stay available offline.'
                               : 'Courses you pick stay on this device.'}
                       </div>
                     ) : rows.map((course, idx) => (
