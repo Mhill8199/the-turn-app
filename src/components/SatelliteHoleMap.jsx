@@ -24,7 +24,7 @@ const STORE_NAME = 'courses';
 const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 const DOCUMENTED_DEFAULT = { lat: 33.8229, lon: -117.5214 };
 const DOS_LAGOS = { lat: 33.8229, lon: -117.5214 };
-const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 28, right: 96 };
+const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
 const GOLF_TAGS = ['fairway', 'hole', 'green', 'bunker', 'water_hazard'];
 
 function mapboxToken() {
@@ -1017,6 +1017,99 @@ function showDistance(yards, format) {
   return Number.isFinite(yards) ? format(yards) : '—';
 }
 
+function finiteLngLat(value) {
+  if (Array.isArray(value) && value.length >= 2 && !Array.isArray(value[0])) {
+    const lng = Number(value[0]);
+    const lat = Number(value[1]);
+    if (Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return [lng, lat];
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    const lng = Number(value.lon ?? value.lng ?? value.longitude);
+    const lat = Number(value.lat ?? value.latitude);
+    if (Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return [lng, lat];
+  }
+  return null;
+}
+
+function extendHoleBounds(bounds, node, state) {
+  if (node == null || typeof node === 'number' || typeof node === 'boolean') return;
+  if (typeof node === 'string') {
+    const parts = node.trim().split(/[\s,]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const pair = finiteLngLat([Number(parts[0]), Number(parts[1])]);
+      if (pair) {
+        bounds.extend(pair);
+        state.count += 1;
+      }
+    }
+    return;
+  }
+  if (Array.isArray(node)) {
+    if (node.length >= 2 && !Array.isArray(node[0]) && (typeof node[0] === 'number' || typeof node[0] === 'string')) {
+      const pair = finiteLngLat(node);
+      if (pair) {
+        bounds.extend(pair);
+        state.count += 1;
+      }
+      return;
+    }
+    for (const item of node) extendHoleBounds(bounds, item, state);
+    return;
+  }
+  if (typeof node === 'object') {
+    if (node.coordinates) {
+      extendHoleBounds(bounds, node.coordinates, state);
+      return;
+    }
+    const pair = finiteLngLat(node);
+    if (pair) {
+      bounds.extend(pair);
+      state.count += 1;
+    }
+  }
+}
+
+function frameHoleGeometry(hole) {
+  if (!hole) return null;
+  const state = { count: 0 };
+  const bounds = new maplibregl.LngLatBounds();
+  const tee = finiteLngLat(hole.teeCenter) || finiteLngLat(hole.tee);
+  const green = finiteLngLat(hole.greenCenter) || finiteLngLat(hole.green);
+  if (tee) {
+    bounds.extend(tee);
+    state.count += 1;
+  }
+  if (green) {
+    bounds.extend(green);
+    state.count += 1;
+  }
+  const beforePolys = state.count;
+  extendHoleBounds(bounds, hole.fairway, state);
+  extendHoleBounds(bounds, hole.fairwayGeo, state);
+  extendHoleBounds(bounds, hole.bunkers, state);
+  extendHoleBounds(bounds, hole.bunkersGeo, state);
+  extendHoleBounds(bounds, hole.greenRings, state);
+  extendHoleBounds(bounds, hole.greenGeo, state);
+  const hasShape = Boolean(tee && green) || state.count - beforePolys >= 3;
+  if (!hasShape || state.count < 2) return null;
+  let west = bounds.getWest();
+  let east = bounds.getEast();
+  let south = bounds.getSouth();
+  let north = bounds.getNorth();
+  if (![west, east, south, north].every(Number.isFinite)) return null;
+  if (east - west < 0.0004) {
+    west -= 0.0003;
+    east += 0.0003;
+  }
+  if (north - south < 0.0004) {
+    south -= 0.0003;
+    north += 0.0003;
+  }
+  const bearing = tee && green ? computeTeeToGreenBearing(tee, green) : 0;
+  return { bounds: new maplibregl.LngLatBounds([west, south], [east, north]), bearing };
+}
+
 function markerEl(css) {
   const el = document.createElement('div');
   el.style.cssText = css;
@@ -1540,18 +1633,31 @@ export default function SatelliteHoleMap({
     if (!mapReady || !map) return;
     if (size.width < 40 || size.height < 40) return;
     const frameKey = `${frameCourseId}:${holeNum ?? ''}`;
-    const framedHole = playing;
-    const tee = validPoint(framedHole.tee);
-    const green = validPoint(framedHole.green);
-    const mapped = Boolean(tee && green && framedHole.surveyed);
-    const quality = mapped ? 'mapped' : 'plain';
-    if (lastFramedHoleKeyRef.current === frameKey && (framedVectorRef.current === 'mapped' || framedVectorRef.current === quality)) {
+    const holeFrame = frameHoleGeometry(layoutHole);
+    if (holeFrame) {
+      if (lastFramedHoleKeyRef.current === frameKey && framedVectorRef.current === 'geometry') return;
+      safeResize(map);
+      try {
+        map.fitBounds(holeFrame.bounds, {
+          bearing: holeFrame.bearing,
+          pitch: 0,
+          padding: HOLE_FIT_PADDING,
+          duration: 550,
+        });
+        lastFramedHoleKeyRef.current = frameKey;
+        framedVectorRef.current = 'geometry';
+      } catch (error) {
+        console.warn(error?.message || 'fitBounds skipped');
+      }
       return;
     }
+    const tee = validPoint(playing.tee);
+    const green = validPoint(playing.green);
+    const plainSig = `plain:${pointKey(tee)}:${pointKey(green)}:${holeFeatures.length}`;
+    if (lastFramedHoleKeyRef.current === frameKey && framedVectorRef.current === plainSig) return;
     const points = framePoints(holeFeatures, holeNum, tee, green);
-    if (framedHole.front) points.push(framedHole.front);
-    if (framedHole.back) points.push(framedHole.back);
-    if (!points.length && anchorRef.current) points.push(anchorRef.current);
+    if (playing.front) points.push(playing.front);
+    if (playing.back) points.push(playing.back);
     if (!points.length) return;
     let west = Infinity;
     let east = -Infinity;
@@ -1573,26 +1679,20 @@ export default function SatelliteHoleMap({
       south -= 0.00025;
       north += 0.00025;
     }
-    const holeBounds = new maplibregl.LngLatBounds([west, south], [east, north]);
-    const teeToGreenBearing = mapped
-      ? computeTeeToGreenBearing([tee.lon, tee.lat], [green.lon, green.lat])
-      : 0;
     safeResize(map);
     try {
-      map.fitBounds(holeBounds, {
-        bearing: teeToGreenBearing,
+      map.fitBounds(new maplibregl.LngLatBounds([west, south], [east, north]), {
+        bearing: 0,
         pitch: 0,
-        padding: fullscreen ? { top: 96, bottom: 128, left: 28, right: 96 } : HOLE_FIT_PADDING,
-        duration: 0,
-        maxZoom: map.getMaxZoom(),
-        essential: true,
+        padding: HOLE_FIT_PADDING,
+        duration: 550,
       });
       lastFramedHoleKeyRef.current = frameKey;
-      framedVectorRef.current = quality;
+      framedVectorRef.current = plainSig;
     } catch (error) {
       console.warn(error?.message || 'fitBounds skipped');
     }
-  }, [mapReady, frameCourseId, holeNum, cameraSig, size.width, size.height, fullscreen]);
+  }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height]);
 
   useEffect(() => {
     const map = mapRef.current;

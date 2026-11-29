@@ -134,11 +134,62 @@ function buildSatelliteTileGrid(lat, lon, zoom = 16) {
   return tiles;
 }
 
+const GOLFER_GPS_KEY = 'the-turn-golfer-gps';
+
+function readLastGolferGps() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GOLFER_GPS_KEY) || 'null');
+    const lat = Number(parsed?.lat);
+    const lon = Number(parsed?.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+  } catch {
+    // A missing last fix just waits for the next geolocation read.
+  }
+  return null;
+}
+
+function rememberGolferGps(lat, lon) {
+  const point = { lat: Number(lat), lon: Number(lon) };
+  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return null;
+  try {
+    localStorage.setItem(GOLFER_GPS_KEY, JSON.stringify(point));
+  } catch {
+    // The in-memory position still sorts this session.
+  }
+  return point;
+}
+
 function courseDistanceLabel(course, origin, formatDistance) {
   if (!origin) return '';
   const meters = haversineMeters(origin.lat, origin.lon, course?.lat, course?.lon);
   if (meters == null) return '';
   return formatDistance(meters / 0.9144);
+}
+
+function explicitPlace(course) {
+  const city = String(course?.city || '').trim();
+  const state = String(course?.state || '').trim();
+  if ((!city && !state) || city === 'Location Pending') return 'Location Pending';
+  if (!state) return city;
+  if (!city) return state;
+  const suffix = new RegExp(`[,\\s]+${state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  const bare = city.replace(suffix, '').trim();
+  return `${bare || city}, ${state}`;
+}
+
+function courseDistancePill(course, origin, distanceUnit) {
+  let miles = Number(course?.distanceMiles);
+  if (!Number.isFinite(miles) && origin) {
+    const meters = haversineMeters(origin.lat, origin.lon, course?.lat, course?.lon);
+    if (meters != null) miles = meters / 1609.344;
+  }
+  if (!Number.isFinite(miles)) return '';
+  if (distanceUnit === 'm') {
+    const km = Number(course?.distanceKm);
+    const value = Number.isFinite(km) ? km : miles * 1.609344;
+    return `${value.toFixed(1)} km`;
+  }
+  return `${miles.toFixed(1)} mi`;
 }
 
 function readPinnedCourse() {
@@ -163,10 +214,10 @@ function rowsNotAlreadyShown(base, extra) {
   return dedupeCourses([...shown, ...extra]).filter((course) => !shownIds.has(course.id));
 }
 
-function CourseResultButton({ course, origin, formatDistance, onSelect }) {
-  const place = placeLabel(course);
+function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
+  const place = explicitPlace(course);
   const holes = displayHoleCount(course);
-  const distance = courseDistanceLabel(course, origin, formatDistance);
+  const distance = courseDistancePill(course, origin, distanceUnit);
   return (
     <button
       type="button"
@@ -175,7 +226,7 @@ function CourseResultButton({ course, origin, formatDistance, onSelect }) {
     >
       <span className="min-w-0">
         <span className="block text-sm font-semibold truncate text-white">{course.name}</span>
-        {place ? <span className="block text-[11px] truncate text-white/60">{place}</span> : null}
+        <span className="block text-[11px] truncate text-white/60">{place}</span>
       </span>
       <span className="shrink-0 text-right">
         {distance ? <span className="block text-xs tabular-nums text-[#10B981]">{distance}</span> : null}
@@ -238,7 +289,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   const [nearbyCourses, setNearbyCourses] = useState([]);
   const [searchResults, setSearchResults] = useState([]);
   const [libraryCourses, setLibraryCourses] = useState(STARTER_COURSES);
-  const [gpsOrigin, setGpsOrigin] = useState(null);
+  const [gpsOrigin, setGpsOrigin] = useState(() => readLastGolferGps());
   const [gpsStatus, setGpsStatus] = useState('');
   const [gpsLoading, setGpsLoading] = useState(false);
   const searchAbortRef = useRef(null);
@@ -324,7 +375,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       async (pos) => {
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
-        setGpsOrigin({ lat, lon });
+        const point = rememberGolferGps(lat, lon) || { lat, lon };
+        setGpsOrigin(point);
         setNewCourseLat(Number(lat.toFixed(5)));
         setNewCourseLon(Number(lon.toFixed(5)));
         try {
@@ -396,12 +448,20 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       const offline = norm
         ? offlinePool.filter((course) => `${normalizeCourseName(course?.name)}${normalizeCourseName(course?.city)}`.includes(norm))
         : [];
-      searchGolfCourses(query, { signal: controller.signal })
+      const origin = gpsOrigin || readLastGolferGps();
+      searchGolfCourses(query, {
+        signal: controller.signal,
+        userLat: origin?.lat,
+        userLon: origin?.lon,
+      })
         .then((found) => {
           if (controller.signal.aborted) return;
-          const list = dedupeCourses([...(Array.isArray(found) ? found : []), ...offline]);
+          const remote = (Array.isArray(found) ? found : []).filter(Boolean);
+          const seen = new Set(remote.flatMap((course) => [course.publicId, course.id].filter(Boolean)));
+          const extra = offline.filter((course) => !seen.has(course.publicId) && !seen.has(course.id));
+          const list = [...remote, ...extra];
           setSearchResults(list);
-          if (found?.length) rememberGlobalCourses(found).catch(() => {});
+          if (remote.length) rememberGlobalCourses(remote).catch(() => {});
           setGpsStatus(list.length ? `${list.length} courses match "${query}".` : `No indexed course for "${query}". Add a custom course.`);
         })
         .catch((err) => {
@@ -416,7 +476,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       clearTimeout(timer);
       searchAbortRef.current?.abort();
     };
-  }, [courseSearch, customCourses, libraryCourses]);
+  }, [courseSearch, customCourses, libraryCourses, gpsOrigin]);
 
   useEffect(() => {
     if (!pickerOpen) return undefined;
@@ -471,10 +531,32 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
     () => sortByDistance(rowsNotAlreadyShown(recentRows, nearbyCourses), gpsOrigin?.lat, gpsOrigin?.lon),
     [recentRows, nearbyCourses, gpsOrigin]
   );
-  const searchRows = useMemo(
-    () => sortByDistance(rowsNotAlreadyShown([...recentRows, ...nearRows], searchResults), gpsOrigin?.lat, gpsOrigin?.lon),
-    [recentRows, nearRows, searchResults, gpsOrigin]
-  );
+  const searchRows = useMemo(() => {
+    const hidden = new Set();
+    for (const course of [...recentRows, ...nearRows]) {
+      if (course?.publicId) hidden.add(course.publicId);
+      if (course?.id) hidden.add(course.id);
+    }
+    const seen = new Set();
+    const rows = [];
+    for (const course of searchResults) {
+      const key = course?.publicId || course?.id;
+      if (!course || !key || seen.has(key)) continue;
+      if ((course.publicId && hidden.has(course.publicId)) || (course.id && hidden.has(course.id))) continue;
+      seen.add(key);
+      rows.push(course);
+    }
+    const lat = Number(gpsOrigin?.lat);
+    const lon = Number(gpsOrigin?.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return rows;
+    const milesOf = (course) => {
+      const preset = Number(course?.distanceMiles);
+      if (Number.isFinite(preset)) return preset;
+      const meters = haversineMeters(lat, lon, course?.lat, course?.lon);
+      return meters == null ? Number.POSITIVE_INFINITY : meters / 1609.344;
+    };
+    return [...rows].sort((a, b) => milesOf(a) - milesOf(b) || String(a?.name || '').localeCompare(String(b?.name || '')));
+  }, [recentRows, nearRows, searchResults, gpsOrigin]);
   const allCourses = useMemo(
     () => dedupeCourses([...recentRows, ...nearRows, ...searchRows]),
     [recentRows, nearRows, searchRows]
@@ -1409,10 +1491,10 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
                       </div>
                     ) : rows.map((course, idx) => (
                       <CourseResultButton
-                        key={`${label}-${course.osmId || course.id || 'course'}-${idx}`}
+                        key={`${label}-${course.publicId || course.osmId || course.id || 'course'}-${idx}`}
                         course={course}
                         origin={gpsOrigin}
-                        formatDistance={formatDistance}
+                        distanceUnit={distanceUnit}
                         onSelect={selectCourse}
                       />
                     ))}
