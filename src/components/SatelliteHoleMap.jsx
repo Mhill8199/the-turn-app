@@ -7,24 +7,19 @@ import { rewriteCachedTileRequest } from '../utils/tripQueue';
 import { fetchGreenSlope } from '../utils/courseGeometryService';
 
 /**
- * Basemap choice (never log the token):
- * - VITE_MAPBOX_TOKEN non-empty → Mapbox satellite-streets-v12. The style URL carries
- *   access_token, and transformRequest appends it to mapbox:// and api.mapbox.com
- *   tile, sprite, and glyph requests.
- * - Token empty → Esri World Imagery. No key. Map startup does not wait on Overpass.
+ * Mapbox satellite-streets-v12 only when VITE_MAPBOX_TOKEN is set.
+ * The style URL carries access_token. transformRequest appends it to
+ * mapbox:// and api.mapbox.com requests. The token is never logged.
+ * Hole polygons come from the geometry prop (Golf Intelligence). This file
+ * does not request Overpass or a non-Mapbox raster.
  */
 const MAPBOX_STYLE = 'https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12';
 const MAPBOX_RTL_PLUGIN = 'https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-rtl-text/v0.3.0/mapbox-gl-rtl-text.js';
-const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-const LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 const DB_NAME = 'the-turn-course-cache';
 const STORE_NAME = 'courses';
-const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 const MAP_FALLBACK = { lat: 39.5, lon: -98.5 };
-const DOS_LAGOS = { lat: 33.8229, lon: -117.5214 };
 const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
-const GOLF_TAGS = ['fairway', 'hole', 'green', 'bunker', 'water_hazard'];
 
 const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN?.trim() || '';
 
@@ -75,126 +70,13 @@ function rewriteMapboxUrl(url, token) {
   return url;
 }
 
-function absUrl(value, base) {
-  if (typeof value !== 'string' || !value) return value;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith('data:')) return value;
-  try {
-    return new URL(value, base).href;
-  } catch {
-    return value;
-  }
-}
-
-function esriImageryStyle() {
-  return {
-    version: 8,
-    name: 'esri-world-imagery',
-    sources: {
-      'esri-imagery': {
-        type: 'raster',
-        tiles: [ESRI_TILES],
-        tileSize: 256,
-        minzoom: 0,
-        maxzoom: 19,
-        attribution: 'Esri, Maxar, Earthstar Geographics',
-      },
-    },
-    layers: [
-      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#0B0D0C' } },
-      { id: 'esri-imagery', type: 'raster', source: 'esri-imagery' },
-    ],
-  };
-}
-
-/** Raster underneath, liberty symbol/line labels on top. Fills and the liberty background are omitted so they cannot hide USGS imagery. */
-async function loadUsgsLibertyStyle(signal) {
-  const response = await fetch(LIBERTY_STYLE, { signal });
-  if (!response.ok) throw new Error(`OpenFreeMap style ${response.status}`);
-  const style = await response.json();
-  const sources = {};
-  for (const [id, source] of Object.entries(style.sources || {})) {
-    const next = { ...source };
-    if (typeof next.url === 'string') next.url = absUrl(next.url, LIBERTY_STYLE);
-    if (Array.isArray(source.tiles)) next.tiles = source.tiles.map((tile) => absUrl(tile, LIBERTY_STYLE));
-    if ((next.type === 'vector' || next.type === 'geojson') && !/openstreetmap/i.test(String(next.attribution || ''))) {
-      next.attribution = next.attribution
-        ? `${next.attribution} · © OpenStreetMap / OpenFreeMap`
-        : '© OpenStreetMap / OpenFreeMap';
-    }
-    sources[id] = next;
-  }
-  sources['esri-imagery'] = {
-    type: 'raster',
-    tiles: [ESRI_TILES],
-    tileSize: 256,
-    minzoom: 0,
-    maxzoom: 19,
-    attribution: 'Esri, Maxar, Earthstar Geographics',
-  };
-  const labels = (Array.isArray(style.layers) ? style.layers : [])
-    .filter((layer) => layer?.id && (layer.type === 'symbol' || layer.type === 'line'))
-    .map((layer) => ({
-      ...layer,
-      layout: layer.layout ? { ...layer.layout } : undefined,
-      paint: layer.paint ? { ...layer.paint } : undefined,
-    }));
-  return {
-    version: 8,
-    name: 'usgs-national-map-openfreemap-labels',
-    glyphs: absUrl(style.glyphs, LIBERTY_STYLE),
-    sprite: typeof style.sprite === 'string' ? absUrl(style.sprite, LIBERTY_STYLE) : style.sprite,
-    sources,
-    layers: [
-      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#0B0D0C' } },
-      { id: 'esri-imagery', type: 'raster', source: 'esri-imagery' },
-      ...labels,
-    ],
-  };
-}
-
-/** Add liberty labels after the USGS raster is already on screen. A failed fetch leaves the imagery up. */
-async function attachLibertyLabels(map, signal) {
-  try {
-    const style = await loadUsgsLibertyStyle(signal);
-    if (signal?.aborted || !map?.getStyle?.()) return;
-    try {
-      if (style.glyphs) map.setGlyphs(style.glyphs);
-      if (typeof style.sprite === 'string') map.setSprite(style.sprite);
-    } catch (error) {
-      console.warn(error?.message || 'Label style skipped');
-    }
-    for (const [id, source] of Object.entries(style.sources || {})) {
-      if (id === 'esri-imagery' || map.getSource(id)) continue;
-      try {
-        map.addSource(id, source);
-      } catch (error) {
-        console.warn(error?.message || 'Label source skipped');
-      }
-    }
-    for (const layer of style.layers || []) {
-      if (!layer?.id || layer.id === 'esri-imagery' || layer.id === 'esri-basemap-color' || layer.id === 'usgs-topo') continue;
-      if (map.getLayer(layer.id) || (layer.source && !map.getSource(layer.source))) continue;
-      try {
-        const before = map.getLayer('hole-fairways-fill') ? 'hole-fairways-fill' : undefined;
-        map.addLayer(layer, before);
-      } catch (error) {
-        console.warn(error?.message || 'Label layer skipped');
-      }
-    }
-  } catch (error) {
-    if (error?.name === 'AbortError') return;
-    console.warn(error?.message || 'Label overlay unavailable');
-  }
-}
-
 function applyBasemapMode(map, schematic, restore) {
   const layers = map.getStyle()?.layers;
   if (!layers) return;
   for (const layer of layers) {
     if (!layer?.id || layer.id.startsWith('hole-')) continue;
     if (layer.type === 'raster') {
-      const opacity = layer.id === 'usgs-topo' ? 0.35 : 1;
-      map.setPaintProperty(layer.id, 'raster-opacity', schematic ? 0 : opacity);
+      map.setPaintProperty(layer.id, 'raster-opacity', schematic ? 0 : 1);
     } else if (layer.type === 'background') {
       if (!restore.has(layer.id)) {
         restore.set(layer.id, map.getPaintProperty(layer.id, 'background-color') ?? '#0B0D0C');
@@ -242,13 +124,6 @@ function courseCacheKey(courseName, lat, lon) {
   return `${name}|${cellLat},${cellLon}`;
 }
 
-function cellBBox(lat, lon) {
-  const cellLat = Math.round(lat * 100) / 100;
-  const cellLon = Math.round(lon * 100) / 100;
-  const half = 0.02;
-  return { south: cellLat - half, west: cellLon - half, north: cellLat + half, east: cellLon + half };
-}
-
 function openCacheDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -281,36 +156,10 @@ function openCacheDb() {
   });
 }
 
-async function readCourseCache(key) {
-  const db = await openCacheDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).get(key);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
 function supabaseConfigured() {
   const url = import.meta.env.VITE_SUPABASE_URL;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
   return typeof url === 'string' && url.startsWith('http') && typeof key === 'string' && key.length > 0;
-}
-
-async function readRemoteGeometry(key) {
-  if (!supabaseConfigured() || !supabase) return null;
-  try {
-    const { data, error } = await supabase
-      .from('course_geometries')
-      .select('features, geometry')
-      .eq('cache_key', key)
-      .maybeSingle();
-    if (error || !data) return null;
-    const features = Array.isArray(data.features) ? data.features : data.geometry;
-    return Array.isArray(features) ? features : null;
-  } catch {
-    return null;
-  }
 }
 
 async function upsertRemoteGeometry(record) {
@@ -368,82 +217,6 @@ async function writeCourseCache(record) {
     req.onerror = () => reject(req.error || tx.error);
     tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
   });
-}
-
-function kindFromTags(tags = {}) {
-  if (tags.golf === 'fairway') return 'fairway';
-  if (tags.golf === 'green') return 'green';
-  if (tags.golf === 'bunker') return 'bunker';
-  if (tags.golf === 'hole') return 'hole';
-  if (tags.golf === 'tee') return 'tee';
-  if (tags.golf === 'water_hazard' || tags.waterway || tags.natural === 'water') return 'water';
-  return null;
-}
-
-function ringsFromElement(element) {
-  const rings = [];
-  if (element?.type === 'node') {
-    const lat = Number(element.lat);
-    const lon = Number(element.lon);
-    if (Number.isFinite(lat) && Number.isFinite(lon)) rings.push([{ lat, lon }]);
-    return rings;
-  }
-  const push = (geometry) => {
-    if (!Array.isArray(geometry) || geometry.length < 2) return;
-    const ring = [];
-    for (const point of geometry) {
-      const lat = Number(point?.lat);
-      const lon = Number(point?.lon);
-      if (Number.isFinite(lat) && Number.isFinite(lon)) ring.push({ lat, lon });
-    }
-    if (ring.length >= 2) rings.push(ring);
-  };
-  push(element.geometry);
-  if (Array.isArray(element.members)) {
-    for (const member of element.members) push(member.geometry);
-  }
-  return rings;
-}
-
-function parseOverpass(data) {
-  const features = [];
-  const elements = Array.isArray(data?.elements) ? data.elements : [];
-  for (const element of elements) {
-    if (element?.type !== 'way' && element?.type !== 'relation' && element?.type !== 'node') continue;
-    const kind = kindFromTags(element.tags || {});
-    if (!kind) continue;
-    const rings = ringsFromElement(element);
-    if (!rings.length) continue;
-    features.push({
-      id: `${element.type}:${element.id}:${kind}`,
-      kind,
-      ref: element.tags?.ref ?? null,
-      rings,
-    });
-    if (features.length >= 800) break;
-  }
-  return features;
-}
-
-function isDosLagosCourse(name) {
-  return /dos\s*lagos/i.test(String(name || ''));
-}
-
-function overpassAround(lat, lon, dosLagos) {
-  const la = dosLagos ? '33.8229' : Number(lat).toFixed(5);
-  const lo = dosLagos ? '-117.5214' : Number(lon).toFixed(5);
-  return `[out:json][timeout:25];(way["golf"~"hole|green|fairway|bunker|tee|water_hazard"](around:1200,${la},${lo});node["golf"~"tee|green|hole"](around:1200,${la},${lo}););out geom;`;
-}
-
-async function fetchGolfFeatures(lat, lon, dosLagos, signal) {
-  const response = await fetch(OVERPASS_URL, {
-    method: 'POST',
-    body: overpassAround(lat, lon, dosLagos),
-    signal,
-  });
-  if (!response.ok) throw new Error(`Overpass ${response.status}`);
-  const data = await response.json();
-  return parseOverpass(data);
 }
 
 function haversineMeters(a, b) {
@@ -1085,8 +858,11 @@ function frameHoleGeometry(hole) {
   extendHoleBounds(bounds, hole.fairwayGeo, state);
   extendHoleBounds(bounds, hole.bunkers, state);
   extendHoleBounds(bounds, hole.bunkersGeo, state);
+  extendHoleBounds(bounds, hole.green, state);
   extendHoleBounds(bounds, hole.greenRings, state);
   extendHoleBounds(bounds, hole.greenGeo, state);
+  extendHoleBounds(bounds, hole.penalty_areas, state);
+  extendHoleBounds(bounds, hole.hazards, state);
   const hasShape = Boolean(tee && green) || state.count - beforePolys >= 3;
   if (!hasShape || state.count < 2) return null;
   let west = bounds.getWest();
@@ -1104,6 +880,62 @@ function frameHoleGeometry(hole) {
   }
   const bearing = tee && green ? computeTeeToGreenBearing(tee, green) : 0;
   return { bounds: new maplibregl.LngLatBounds([west, south], [east, north]), bearing };
+}
+
+function pushGeoRings(rings, node) {
+  if (!node) return;
+  if (Array.isArray(node)) {
+    if (node.length && finiteLngLat(node[0])) {
+      const ring = [];
+      for (const point of node) {
+        const pair = finiteLngLat(point);
+        if (pair) ring.push({ lon: pair[0], lat: pair[1] });
+      }
+      if (ring.length >= 2) rings.push(ring);
+      return;
+    }
+    for (const item of node) pushGeoRings(rings, item);
+    return;
+  }
+  if (typeof node !== 'object') return;
+  if (node.type === 'FeatureCollection') {
+    for (const feature of node.features || []) pushGeoRings(rings, feature);
+    return;
+  }
+  if (node.type === 'Feature') {
+    pushGeoRings(rings, node.geometry);
+    return;
+  }
+  if (node.type === 'Polygon' || node.type === 'MultiPolygon' || node.type === 'LineString' || node.type === 'MultiLineString' || node.type === 'Point' || node.type === 'MultiPoint') {
+    pushGeoRings(rings, node.coordinates);
+    return;
+  }
+  if (node.coordinates) pushGeoRings(rings, node.coordinates);
+}
+
+function featuresFromGeometry(geometry) {
+  const holes = Array.isArray(geometry?.holes) ? geometry.holes : [];
+  const out = [];
+  const push = (hole, kind, node) => {
+    const rings = [];
+    pushGeoRings(rings, node);
+    if (!rings.length) return;
+    out.push({
+      id: `gi-${hole?.number ?? 'h'}-${kind}-${out.length}`,
+      kind,
+      holeNumber: Number(hole?.number),
+      rings,
+    });
+  };
+  for (const hole of holes) {
+    push(hole, 'tee', hole.tee);
+    push(hole, 'fairway', hole.fairway || hole.fairwayGeo);
+    push(hole, 'bunker', hole.bunkers || hole.bunkersGeo);
+    push(hole, 'green', hole.green || hole.greenGeo || hole.greenRings);
+    push(hole, 'water', hole.penalty_areas || hole.hazards || hole.water);
+  }
+  if (out.length) return out;
+  return Array.isArray(geometry?.features) ? geometry.features : [];
 }
 
 function markerEl(css) {
@@ -1151,7 +983,6 @@ export default function SatelliteHoleMap({
 
   const [features, setFeatures] = useState([]);
   const [featureStatus, setFeatureStatus] = useState('Loading course features…');
-  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
   const [mode, setMode] = useState('satellite');
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
@@ -1319,109 +1150,11 @@ export default function SatelliteHoleMap({
   }, [lieKey, pinKey, pin, lie]);
 
   useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-
-  const cellLat = Math.round(anchor.lat * 100) / 100;
-  const cellLon = Math.round(anchor.lon * 100) / 100;
-
-  useEffect(() => {
-    if (geometry === undefined) return undefined;
-    const next = Array.isArray(geometry?.features) ? geometry.features : [];
+    const next = featuresFromGeometry(geometry);
     setFeatures(next);
     if (!geometry) setFeatureStatus('Loading course features…');
-    else setFeatureStatus(geometry.generated ? 'Playable hole corridors' : `${next.length} course features`);
-    return undefined;
+    else setFeatureStatus(next.length ? `${next.length} course features` : 'Course features unavailable');
   }, [geometry]);
-
-  useEffect(() => {
-    if (geometry !== undefined) return undefined;
-    let cancelled = false;
-    const controller = new AbortController();
-    const key = courseCacheKey(courseName, cellLat, cellLon);
-
-    async function load() {
-      let hadCache = false;
-      try {
-        const cached = await readCourseCache(key);
-        if (cancelled) return;
-        if (Array.isArray(cached?.features) && cached.features.length) {
-          hadCache = true;
-          setFeatures(cached.features);
-          setFeatureStatus(navigator.onLine === false ? 'Offline — showing saved course features' : 'Saved course features');
-        } else if (navigator.onLine === false) {
-          setFeatures([]);
-          setFeatureStatus('Offline — basemap only');
-        } else {
-          const remote = await readRemoteGeometry(key);
-          if (cancelled) return;
-          if (Array.isArray(remote) && remote.length) {
-            hadCache = true;
-            setFeatures(remote);
-            setFeatureStatus('Saved course features');
-            writeCourseCache({
-              key,
-              courseName: courseName || '',
-              cellLat,
-              cellLon,
-              features: remote,
-              fetchedAt: Date.now(),
-            }).catch(() => {});
-          } else {
-            setFeatureStatus('Loading course features…');
-          }
-        }
-      } catch {
-        if (cancelled) return;
-        if (navigator.onLine === false) setFeatureStatus('Offline — basemap only');
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
-      try {
-        const dosLagos = isDosLagosCourse(courseName);
-        const queryLat = dosLagos ? DOS_LAGOS.lat : anchor.lat;
-        const queryLon = dosLagos ? DOS_LAGOS.lon : anchor.lon;
-        const fresh = await fetchGolfFeatures(queryLat, queryLon, dosLagos, controller.signal);
-        if (cancelled) return;
-        if (fresh.length) {
-          setFeatures(fresh);
-          setFeatureStatus(`${fresh.length} course features`);
-          const record = {
-            key,
-            courseName: courseName || '',
-            cellLat,
-            cellLon,
-            features: fresh,
-            fetchedAt: Date.now(),
-          };
-          writeCourseCache(record).catch(() => {});
-          upsertRemoteGeometry(record);
-        } else if (hadCache) {
-          setFeatureStatus('Showing saved course features');
-        } else {
-          setFeatures([]);
-          setFeatureStatus('No mapped golf features in this view');
-        }
-      } catch (error) {
-        if (cancelled || error?.name === 'AbortError') return;
-        setFeatureStatus(hadCache ? 'Showing saved course features' : 'Course data unavailable');
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [cellLat, cellLon, courseName, online, geometry]);
 
   useEffect(() => {
     if (viewMode !== 'green') {
@@ -1475,18 +1208,17 @@ export default function SatelliteHoleMap({
   }, [holeNum, viewMode, fullscreen, mapReady, size.width, size.height]);
 
   useEffect(() => {
+    if (!mapboxToken) return undefined;
     const container = mapElRef.current;
     if (!container) return undefined;
     let map;
     let cancelled = false;
-    const token = mapboxToken;
-    const usingMapbox = Boolean(token);
-    if (usingMapbox) installMapboxRtlPlugin();
+    installMapboxRtlPlugin();
 
     const start = anchorRef.current || MAP_FALLBACK;
     map = new maplibregl.Map({
-        container: mapElRef.current,
-        style: usingMapbox ? mapboxStyleUrl(token) : esriImageryStyle(),
+        container,
+        style: mapboxStyleUrl(mapboxToken),
         center: [start.lon, start.lat],
         zoom: 16,
         bearing: 0,
@@ -1494,13 +1226,12 @@ export default function SatelliteHoleMap({
         maxPitch: 0,
         bearingSnap: 0,
         minZoom: 12,
-        maxZoom: usingMapbox ? 22 : 19,
+        maxZoom: 22,
         fadeDuration: 0,
-        attributionControl: { compact: false, customAttribution: usingMapbox ? '© Mapbox © OpenStreetMap' : 'Esri, Maxar, Earthstar Geographics' },
+        attributionControl: { compact: false, customAttribution: '© Mapbox © OpenStreetMap' },
         transformRequest: (url) => rewriteCachedTileRequest(url).then((cached) => {
           if (cached) return cached;
-          if (usingMapbox) return { url: rewriteMapboxUrl(url, token) };
-          return { url };
+          return { url: rewriteMapboxUrl(url, mapboxToken) };
         }),
       });
       mapRef.current = map;
@@ -1577,15 +1308,6 @@ export default function SatelliteHoleMap({
           .trim()
           .slice(0, 140) || 'Map could not load';
         setMapError(safe);
-        if (!usingMapbox) return;
-        if (/401|403|unauthorized|forbidden|invalid token|Not Authorized/i.test(raw)) {
-          try {
-            map.setStyle(esriImageryStyle());
-            setMapError('Satellite style unavailable. Showing imagery fallback.');
-          } catch {
-            setMapError(safe);
-          }
-        }
       });
 
     return () => {
@@ -1973,12 +1695,21 @@ export default function SatelliteHoleMap({
       )}
 
       <div className={fullscreen ? 'absolute inset-0 h-full w-full' : 'relative h-[320px] w-full'}>
-        <div
-          ref={mapElRef}
-          className="absolute inset-0 h-full w-full"
-          style={{ backgroundColor: '#0B0D0C' }}
-        />
+        {mapboxToken ? (
+          <div
+            ref={mapElRef}
+            className="absolute inset-0 h-full w-full"
+            style={{ backgroundColor: '#0B0D0C' }}
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#0B0D0C] p-6">
+            <div className="max-w-sm rounded-3xl border border-white/10 bg-[#131715] px-5 py-4 text-center text-sm leading-snug text-white">
+              Add VITE_MAPBOX_TOKEN to Netlify Environment Variables to activate Mapbox + Golf Intelligence satellite maps
+            </div>
+          </div>
+        )}
 
+      {mapboxToken ? (
       <div className="pointer-events-none absolute inset-0 z-20">
         {!fullscreen && (
         <div className="pointer-events-none absolute left-1/2 top-2 flex -translate-x-1/2 gap-1.5">
@@ -2104,12 +1835,7 @@ export default function SatelliteHoleMap({
         </div>
         )}
 
-        {!mapboxToken && (
-          <div className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-2xl border border-white/10 bg-[#0B0D0C]/92 px-3 py-2 text-center text-xs leading-snug text-white">
-            Set VITE_MAPBOX_TOKEN in your environment to enable satellite hole maps
-          </div>
-        )}
-        {!mapReady && !mapError && mapboxToken && (
+        {!mapReady && !mapError && (
           <div className="absolute left-3 top-1/2 text-xs font-semibold text-white/80">Loading satellite…</div>
         )}
         {mapError && (
@@ -2117,6 +1843,7 @@ export default function SatelliteHoleMap({
         )}
         <p className="sr-only">{featureStatus}. {clubName ? `${clubName} to target.` : ''}</p>
       </div>
+      ) : null}
       </div>
 
       {!fullscreen && (
