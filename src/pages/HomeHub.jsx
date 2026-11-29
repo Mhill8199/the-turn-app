@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Settings, Trophy, X } from 'lucide-react';
 import CourseSearchField from '../components/CourseSearchField';
+import { GolfGoalFields } from '../components/OnboardingModal';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
 import { useAuth } from '../context/AuthContext';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
 import { useHomeCourse } from '../utils/homeCourse';
+import { clampTargetHandicap, formatHandicapGoal } from '../utils/userProfile';
 
 const EM = '\u2014';
 const FOCUS_KEYS = ['DRIVING', 'APPR', 'SHORT', 'PUTTING'];
@@ -212,11 +214,15 @@ function Ring({ label, value, color = '#10B981' }) {
 }
 
 export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse }) {
-  const { user, profile } = useAuth();
+  const { user, profile, saveProfile } = useAuth();
   const homeCourse = useHomeCourse();
   const [homeOpen, setHomeOpen] = useState(false);
   const [homeToast, setHomeToast] = useState('');
   const [roundsOpen, setRoundsOpen] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(null);
+  const [liveTarget, setLiveTarget] = useState(undefined);
+  const [goalSaving, setGoalSaving] = useState(false);
   useEffect(() => {
     if (!homeToast) return undefined;
     const timer = setTimeout(() => setHomeToast(''), 2400);
@@ -227,8 +233,10 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
   const average = fullRounds.length
     ? fullRounds.reduce((sum, round) => sum + round.strokes, 0) / fullRounds.length
     : null;
-  const goal = profileNumber(profile, ['scoring_goal', 'goal_score', 'target_score', 'goal']);
-  const strokesToGoal = average != null && goal != null ? average - goal : null;
+  const savedTarget = finite(profile?.target_handicap);
+  const target = liveTarget !== undefined ? liveTarget : savedTarget;
+  const goalLabel = target == null ? '' : formatHandicapGoal(target);
+  const goalPill = target == null ? 'Set Goal' : `Goal ${goalLabel}`;
   const buckets = scoringBuckets(rounds);
   const bucketTotal = buckets.eagle + buckets.birdie + buckets.par + buckets.bogey + buckets.double;
   const mental = mentalRates(rounds);
@@ -279,6 +287,27 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
     return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1);
   };
 
+  const openGoal = () => {
+    setGoalDraft(target == null ? null : clampTargetHandicap(target));
+    setGoalOpen(true);
+  };
+
+  const saveGoal = async () => {
+    const next = goalDraft == null ? null : clampTargetHandicap(goalDraft);
+    setLiveTarget(next);
+    setGoalSaving(true);
+    try {
+      await saveProfile?.({
+        onboarding_completed: true,
+        target_handicap: next,
+        current_handicap: profile?.current_handicap ?? null,
+      });
+      setGoalOpen(false);
+    } finally {
+      setGoalSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-3 pb-4 text-white">
       <header className="flex items-start justify-between gap-3">
@@ -303,9 +332,13 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
             >
               {homeCourse?.name || 'Set Home Course'}
             </button>
-            <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs active:scale-[0.98]">
-              Goal {goal == null ? EM : goal}
-            </span>
+            <button
+              type="button"
+              onClick={openGoal}
+              className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs tabular-nums active:scale-[0.98]"
+            >
+              {goalPill}
+            </button>
             <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs">
               Rounds {rounds.length}
             </span>
@@ -341,9 +374,20 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
             <div className="text-[11px] text-white/50">Trend</div>
           </div>
         </div>
-        <p className="num-display mt-2 text-sm text-white/80">
-          {strokesToGoal == null ? `Strokes to goal ${EM}` : `${formatDelta(strokesToGoal)} strokes to goal`}
-        </p>
+        {average == null ? (
+          <div className="mt-2 space-y-1">
+            <p className="text-sm text-white/80">No scoring average yet.</p>
+            <p className="num-display text-sm text-white/80">
+              {goalLabel ? `Your goal is ${goalLabel}.` : 'Set a target handicap when you have a scoring average to measure.'}
+            </p>
+          </div>
+        ) : (
+          <p className="num-display mt-2 text-sm text-white/80">
+            {goalLabel
+              ? `You're ${Math.abs(average - target).toFixed(1)} strokes away from your goal of ${goalLabel}`
+              : 'No target handicap yet.'}
+          </p>
+        )}
         <p className="mt-1 text-[11px] text-white/50">
           {fullRounds.length ? 'Average of logged 18-hole cards.' : 'No full 18-hole rounds yet.'}
         </p>

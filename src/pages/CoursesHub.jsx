@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { STARTER_COURSES, fetchCoursesNear, sortByDistance } from '../utils/globalCourseCatalog';
 import { searchGolfCourses } from '../utils/courseGeometryService';
-import { isSavedHome, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
+import { isSavedHome, readHomeCourse, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
 
 const EM = '\u2014';
 const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';

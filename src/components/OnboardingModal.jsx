@@ -1,8 +1,193 @@
-﻿import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Compass, Briefcase, Shirt, ChevronRight, ChevronLeft, Check, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { COURSE_PRESETS } from '../lib/weatherPhysics';
 import { writeHomeCourse } from '../utils/homeCourse';
+import {
+  TARGET_HANDICAP_MAX,
+  TARGET_HANDICAP_MIN,
+  clampTargetHandicap,
+  formatHandicapGoal,
+  normalizeCurrentHandicap,
+} from '../utils/userProfile';
+
+export const TARGET_PRESETS = [
+  { label: 'Scratch', value: 0 },
+  { label: 'Single Digit', value: 5 },
+  { label: 'Break 80', value: 8 },
+  { label: 'Bogey Golfer', value: 15 },
+];
+
+function stepperText(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '';
+  if (number < 0) return `+${Math.abs(number).toFixed(1)}`;
+  return number.toFixed(1);
+}
+
+export function GolfGoalFields({
+  currentHandicap = null,
+  onCurrentHandicap,
+  targetHandicap = null,
+  onTargetHandicap,
+  showCurrent = true,
+}) {
+  const [currentText, setCurrentText] = useState(currentHandicap == null ? '' : stepperText(currentHandicap));
+  const [customText, setCustomText] = useState(stepperText(targetHandicap == null ? 18 : targetHandicap));
+  const preset = TARGET_PRESETS.find((item) => item.value === targetHandicap);
+  const [customOpen, setCustomOpen] = useState(targetHandicap != null && !preset);
+
+  useEffect(() => {
+    setCurrentText(currentHandicap == null ? '' : stepperText(currentHandicap));
+  }, [currentHandicap]);
+
+  useEffect(() => {
+    if (targetHandicap == null) return;
+    setCustomText(stepperText(targetHandicap));
+  }, [targetHandicap]);
+
+  const choosePreset = (value) => {
+    setCustomOpen(false);
+    onTargetHandicap?.(clampTargetHandicap(value));
+  };
+
+  const openCustom = () => {
+    setCustomOpen(true);
+    const next = targetHandicap == null || TARGET_PRESETS.some((item) => item.value === targetHandicap)
+      ? 18
+      : clampTargetHandicap(targetHandicap);
+    onTargetHandicap?.(next);
+    setCustomText(stepperText(next));
+  };
+
+  const stepTarget = (delta) => {
+    const base = clampTargetHandicap(targetHandicap == null ? 18 : targetHandicap);
+    const next = clampTargetHandicap(base + delta);
+    setCustomOpen(true);
+    onTargetHandicap?.(next);
+    setCustomText(stepperText(next));
+  };
+
+  const commitCustom = (raw) => {
+    const next = clampTargetHandicap(raw);
+    if (next == null) {
+      setCustomText(stepperText(targetHandicap == null ? 18 : targetHandicap));
+      return;
+    }
+    onTargetHandicap?.(next);
+    setCustomText(stepperText(next));
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="font-bold text-base">Set Your Golfing Goal</div>
+      {showCurrent ? (
+        <div className="space-y-1.5">
+          <label className="text-xs block" style={{ color: 'var(--text-secondary)' }} htmlFor="current-handicap">
+            Current handicap
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="current-handicap"
+              inputMode="decimal"
+              placeholder="18.1"
+              value={currentText}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setCurrentText(raw);
+                if (!raw.trim()) onCurrentHandicap?.(null);
+              }}
+              onBlur={() => {
+                if (!currentText.trim()) {
+                  onCurrentHandicap?.(null);
+                  return;
+                }
+                const next = normalizeCurrentHandicap(currentText);
+                onCurrentHandicap?.(next);
+                setCurrentText(next == null ? '' : stepperText(next));
+              }}
+              className="min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-mono tabular-nums"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentText('');
+                onCurrentHandicap?.(null);
+              }}
+              className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold ${currentHandicap == null && !currentText.trim() ? 'border-emerald-600 text-emerald-400' : ''}`}
+              style={currentHandicap != null || currentText.trim() ? { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } : {}}
+            >
+              Unestablished
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div>
+        <div className="text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+          Target handicap
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {TARGET_PRESETS.map((item) => {
+            const active = !customOpen && targetHandicap === item.value;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => choosePreset(item.value)}
+                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${active ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : ''}`}
+                style={active ? undefined : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={openCustom}
+            className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${customOpen ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : ''}`}
+            style={customOpen ? undefined : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+          >
+            Custom
+          </button>
+        </div>
+        {customOpen ? (
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Lower target handicap"
+              disabled={clampTargetHandicap(targetHandicap ?? 18) <= TARGET_HANDICAP_MIN}
+              onClick={() => stepTarget(-0.5)}
+              className="min-h-[44px] min-w-[44px] rounded-xl border text-lg font-semibold disabled:opacity-40"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              −
+            </button>
+            <input
+              aria-label="Custom target handicap"
+              inputMode="decimal"
+              value={customText}
+              onChange={(event) => setCustomText(event.target.value)}
+              onBlur={() => commitCustom(customText)}
+              className="min-h-[44px] flex-1 rounded-xl border px-3 text-center text-sm font-mono tabular-nums"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            />
+            <button
+              type="button"
+              aria-label="Raise target handicap"
+              disabled={clampTargetHandicap(targetHandicap ?? 18) >= TARGET_HANDICAP_MAX}
+              onClick={() => stepTarget(0.5)}
+              className="min-h-[44px] min-w-[44px] rounded-xl border text-lg font-semibold disabled:opacity-40"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              +
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }) {
   const { saveProfile } = useAuth();
@@ -14,6 +199,8 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
   const [homeCourse, setHomeCourse] = useState(null);
   const [weatherPref, setWeatherPref] = useState('warm');
   const [vibePref, setVibePref] = useState('classic');
+  const [currentHandicap, setCurrentHandicap] = useState(null);
+  const [targetHandicap, setTargetHandicap] = useState(null);
 
   const applyYardagesToBag = () => {
     const d = Math.max(120, Number(driverCarry) || 260);
@@ -52,6 +239,8 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
     localStorage.setItem('the-turn-onboarded', 'true');
     const profilePatch = {
       onboarding_completed: true,
+      current_handicap: normalizeCurrentHandicap(currentHandicap),
+      target_handicap: targetHandicap == null ? null : clampTargetHandicap(targetHandicap),
       club_distances: clubs,
       ...(homeCourse?.name ? { home_course: homeCourse } : {}),
     };
@@ -62,7 +251,7 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-md rounded-3xl p-5 border space-y-4"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl p-5 border space-y-4"
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between">
@@ -217,6 +406,12 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
                 </div>
               </div>
             </div>
+            <GolfGoalFields
+              currentHandicap={currentHandicap}
+              onCurrentHandicap={setCurrentHandicap}
+              targetHandicap={targetHandicap}
+              onTargetHandicap={setTargetHandicap}
+            />
           </div>
         )}
 
