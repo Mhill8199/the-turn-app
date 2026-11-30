@@ -15,7 +15,8 @@ import CoursesHub from './pages/CoursesHub';
 import RoundStart from './components/RoundStart';
 import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
-import SocialMatching from './pages/SocialMatching';
+import FoursomeHub from './pages/FoursomeHub';
+import AccountSettings from './pages/AccountSettings';
 import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
 import BetaGateAndFeedback from './components/BetaGateAndFeedback';
@@ -99,7 +100,7 @@ export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { user, profile, loading: authLoading, signOut, refreshProfile, saveProfile } = useAuth();
   const { distanceUnit, toggleDistanceUnit, tabularNumsClass } = useUnits();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [courseHole, setCourseHole] = useState(null);
   const [activeTab, setActiveTab] = useState('player');
   const [socialView, setSocialView] = useState('tees');
@@ -464,7 +465,7 @@ const handleStartCheckout = async () => {
           </div>
         )}
 
-        {isRoundActive && courseHasPoint(roundCourse) ? (
+        {isRoundActive && roundCourse ? (
           <CourseLayout
             mode="play"
             clubs={clubs}
@@ -509,25 +510,19 @@ const handleStartCheckout = async () => {
           />
         )}
         {!isRoundActive && activeTab === 'social' && (
-          <SocialMatching
-            initialPanel={socialView}
-            onViewChange={(view) => {
-              const params = new URLSearchParams(window.location.search);
-              params.set('view', view === 'feed' ? 'feed' : 'tees');
-              const nextUrl = `/social?${params.toString()}`;
-              if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-                window.history.replaceState({}, '', nextUrl);
-              }
-              setSocialView(view === 'feed' ? 'feed' : 'tees');
-            }}
+          <FoursomeHub
             onLaunchRound={(lobby) => {
               beginRound({
-                id: lobby.courseId || `lobby-${lobby.lobbyId || lobby.token}`,
-                publicId: lobby.courseId || '',
-                name: lobby.courseName,
-                lat: lobby.lat,
-                lon: lobby.lon,
-              }, lobby.partners);
+                id: lobby?.courseId || `lobby-${lobby?.lobbyId || lobby?.token || 'round'}`,
+                publicId: lobby?.courseId || '',
+                name: lobby?.courseName || 'Foursome',
+                lat: lobby?.lat,
+                lon: lobby?.lon,
+                city: lobby?.city || '',
+                state: lobby?.state || '',
+              }, lobby?.partners);
+              setIsRoundActive(true);
+              setActiveTab('play');
             }}
           />
         )}
@@ -539,72 +534,23 @@ const handleStartCheckout = async () => {
             onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
           />
         )}
-        {!isRoundActive && activeTab === 'account' && user && (
-          <div className="rounded-3xl border p-5 space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-            <h2 className="font-bold text-base">Account</h2>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Signed in as {user.email}</p>
-            {readHomeCourse()?.name ? (
-              <p className="text-sm text-[#D4AF37]">{readHomeCourse().name}</p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => goTo('courses')}
-                className="min-h-[44px] rounded-full border border-[#D4AF37] px-3 text-sm font-semibold text-[#D4AF37]"
-              >
-                Set Home Course
-              </button>
-            )}
-            {betaAccess === 'full' && (
-              <div className="rounded-2xl border p-3 space-y-1" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}>
-                <h3 className="text-sm font-bold">Beta Cohort Full — Join Waitlist</h3>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  Founding beta spots are assigned from your account. This profile is on the waitlist, and the rest of The Turn stays open.
-                </p>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={toggleDistanceUnit}
-                className={`min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold ${tabularNumsClass}`}
-              >
-                {distanceUnit === 'yds' ? 'Yards · miles' : 'Meters · km'}
-              </button>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border border-white/10 bg-[#131715] active:scale-[0.98]"
-                aria-label={theme === 'dark' ? 'Daylight Mode' : 'Night mode'}
-              >
-                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setOnboardingOpen(true)}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold"
-              >
-                <Sliders size={14} /> Setup
-              </button>
-              <button
-                type="button"
-                onClick={() => setDemoPro(!demoPro)}
-                className="min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm font-semibold"
-              >
-                {isPro ? 'Tour Pro' : 'Clubhouse'}
-              </button>
-            </div>
-            <LanguageSelector />
-            <button
-              type="button"
-              onClick={() => signOut()}
-              className="w-full min-h-[44px] rounded-2xl border text-sm font-semibold"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              {t('signOut')}
-            </button>
-            <DeleteAccountSection />
-          </div>
-        )}
+        {!isRoundActive && activeTab === 'account' ? (
+          <AccountSettings
+            user={user || null}
+            profile={profile || null}
+            homeCourse={readHomeCourse()}
+            unitSystem={distanceUnit || 'yds'}
+            daylightMode={theme || 'dark'}
+            language={lang || 'en'}
+            onSignOut={() => signOut?.()}
+            onBack={() => goTo('player')}
+            onToggleUnits={toggleDistanceUnit}
+            onToggleDaylight={toggleTheme}
+            onSaveProfile={saveProfile}
+            onOpenStudentPass={() => setStudentPassOpen(true)}
+            studentPass={studentPass}
+          />
+        ) : null}
 
         <div className={`text-center pt-1 flex flex-col items-center gap-2 ${isRoundActive ? 'hidden' : 'pb-28'}`}>
           <div className="flex items-center justify-center gap-4">
@@ -654,11 +600,11 @@ const handleStartCheckout = async () => {
             )}
             <button
               type="button"
-              onClick={() => { setAccountOpen(false); signOut(); }}
+              onClick={() => setAccountOpen(false)}
               className="w-full min-h-[44px] rounded-2xl border text-sm font-semibold"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              {t('signOut')}
+              Close
             </button>
           </div>
         </div>

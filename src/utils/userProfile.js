@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { homeCourseFromProfile, normalizeHomeCourse, readHomeCourse, writeHomeCourse } from './homeCourse';
+import { DIVISION_KEY, normalizeDivision } from './matchmaking';
 
 /** Plus handicaps are stored below zero. +5.0 is -5. Scratch is 0. */
 export const TARGET_HANDICAP_MIN = -5;
@@ -48,6 +49,45 @@ function handicapColumns(profile) {
     row.target_handicap = profile.target_handicap == null ? null : clampTargetHandicap(profile.target_handicap);
   }
   return row;
+}
+
+function normalizeGender(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (text === 'male' || text === 'm' || text === 'man') return 'male';
+  if (text === 'female' || text === 'f' || text === 'woman') return 'female';
+  if (text === 'unspecified' || text === 'prefer not to say') return 'unspecified';
+  return '';
+}
+
+function preferenceColumns(profile) {
+  const row = {};
+  const division = normalizeDivision(profile?.preferred_foursome_division);
+  const gender = normalizeGender(profile?.golfer_gender);
+  if (division) row.preferred_foursome_division = division;
+  if (gender) row.golfer_gender = gender;
+  return row;
+}
+
+function keptText(remote, cached, key, normalize) {
+  const remoteHas = remote && typeof remote === 'object' && Object.prototype.hasOwnProperty.call(remote, key);
+  const remoteValue = remoteHas ? normalize(remote[key]) : '';
+  const cachedValue = normalize(cached?.[key]);
+  if (remoteValue) return remoteValue;
+  if (cachedValue) return cachedValue;
+  if (remoteHas) return null;
+  return undefined;
+}
+
+function keptDivision(remote, cached) {
+  const stored = keptText(remote, cached, 'preferred_foursome_division', normalizeDivision);
+  if (stored) return stored;
+  try {
+    const dedicated = normalizeDivision(localStorage.getItem(DIVISION_KEY));
+    if (dedicated) return dedicated;
+  } catch {
+    // A blocked store still keeps the profile mirror.
+  }
+  return stored;
 }
 
 function keptHandicap(remote, cached, key, normalize) {
@@ -121,6 +161,10 @@ export function mergeProfileSources(userId, remote) {
   const targetHandicap = keptHandicap(remote, cached, 'target_handicap', clampTargetHandicap);
   if (currentHandicap !== undefined) merged.current_handicap = currentHandicap;
   if (targetHandicap !== undefined) merged.target_handicap = targetHandicap;
+  const division = keptDivision(remote, cached);
+  const gender = keptText(remote, cached, 'golfer_gender', normalizeGender);
+  if (division !== undefined) merged.preferred_foursome_division = division;
+  if (gender !== undefined) merged.golfer_gender = gender;
   writeCachedProfile(userId, merged);
   return merged;
 }
@@ -137,7 +181,7 @@ function profileRow(userId, profile) {
   if (profile.scoring_goal != null && profile.scoring_goal !== '') row.scoring_goal = Number(profile.scoring_goal);
   if (profile.handicap_index != null && profile.handicap_index !== '') row.handicap_index = Number(profile.handicap_index);
   if (Array.isArray(profile.club_distances)) row.club_distances = profile.club_distances;
-  Object.assign(row, handicapColumns(profile));
+  Object.assign(row, handicapColumns(profile), preferenceColumns(profile));
   return row;
 }
 
@@ -165,6 +209,17 @@ export async function saveUserProfile(userId, partial) {
   if (partial && Object.prototype.hasOwnProperty.call(partial, 'target_handicap')) {
     next.target_handicap = partial.target_handicap == null ? null : clampTargetHandicap(partial.target_handicap);
   }
+  if (partial && Object.prototype.hasOwnProperty.call(partial, 'preferred_foursome_division')) {
+    next.preferred_foursome_division = normalizeDivision(partial.preferred_foursome_division) || 'coed';
+    try {
+      localStorage.setItem(DIVISION_KEY, next.preferred_foursome_division);
+    } catch {
+      // The profile mirror already holds the division.
+    }
+  }
+  if (partial && Object.prototype.hasOwnProperty.call(partial, 'golfer_gender')) {
+    next.golfer_gender = normalizeGender(partial.golfer_gender) || null;
+  }
   if (Array.isArray(partial?.club_distances)) {
     try {
       localStorage.setItem('the-turn-bag', JSON.stringify(partial.club_distances));
@@ -178,7 +233,7 @@ export async function saveUserProfile(userId, partial) {
   try {
     let error = await upsertRow(full);
     if (!error) return next;
-    const core = { id: userId, onboarding_completed: true, ...handicapColumns(next) };
+    const core = { id: userId, onboarding_completed: true, ...handicapColumns(next), ...preferenceColumns(next) };
     if (full.display_name) core.display_name = full.display_name;
     if (full.scoring_goal != null) core.scoring_goal = full.scoring_goal;
     if (full.handicap_index != null) core.handicap_index = full.handicap_index;
@@ -187,6 +242,8 @@ export async function saveUserProfile(userId, partial) {
     const withoutHandicap = { ...core };
     delete withoutHandicap.current_handicap;
     delete withoutHandicap.target_handicap;
+    delete withoutHandicap.preferred_foursome_division;
+    delete withoutHandicap.golfer_gender;
     error = await upsertRow(withoutHandicap);
     if (!error) return next;
     await upsertRow({ id: userId, onboarding_completed: true, display_name: full.display_name || undefined });
