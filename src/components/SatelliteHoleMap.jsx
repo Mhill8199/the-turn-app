@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
-import { fetchGreenSlope, ringsAsLngLat } from '../utils/courseGeometryService';
+import { courseFeatureCollection, fetchGreenSlope, ringsAsLngLat } from '../utils/courseGeometryService';
 
 const mapboxgl = mapboxglNamespace.default?.Map ? mapboxglNamespace.default : mapboxglNamespace;
 
@@ -744,6 +744,7 @@ function ensureOverlayLayers(map) {
     'hole-paths',
     'hole-water',
     'hole-bunkers',
+    'hole-fringe',
     'hole-greens',
     'hole-centerlines',
     'hole-approach',
@@ -751,25 +752,26 @@ function ensureOverlayLayers(map) {
   ].forEach((id) => addGeoSource(map, id));
   const lineLayout = { 'line-cap': 'round', 'line-join': 'round' };
   const layers = [
-    { id: 'hole-rough-fill', type: 'fill', source: 'hole-rough', paint: { 'fill-color': '#14261C', 'fill-opacity': 0.35 } },
+    { id: 'hole-rough-fill', type: 'fill', source: 'hole-rough', paint: { 'fill-color': '#143326', 'fill-opacity': 0.38 } },
     { id: 'hole-woods-fill', type: 'fill', source: 'hole-woods', paint: { 'fill-color': '#0A150F', 'fill-opacity': 0.5 } },
     { id: 'hole-woods-line', type: 'line', source: 'hole-woods', layout: lineLayout, paint: { 'line-color': '#1F3A2B', 'line-width': 1 } },
-    { id: 'hole-fairways-fill', type: 'fill', source: 'hole-fairways', paint: { 'fill-color': '#10B981', 'fill-opacity': 0.24 } },
+    { id: 'hole-fairways-fill', type: 'fill', source: 'hole-fairways', paint: { 'fill-color': '#10B981', 'fill-opacity': 0.3 } },
     { id: 'hole-fairways-line', type: 'line', source: 'hole-fairways', layout: lineLayout, paint: { 'line-color': '#34D399', 'line-width': 1.5 } },
-    { id: 'hole-paths-casing', type: 'line', source: 'hole-paths', layout: lineLayout, paint: { 'line-color': '#0B0D0C', 'line-width': 4 } },
+    { id: 'hole-paths-casing', type: 'line', source: 'hole-paths', layout: lineLayout, paint: { 'line-color': '#0B0D0C', 'line-width': 4, 'line-opacity': 0 } },
     {
       id: 'hole-paths',
       type: 'line',
       source: 'hole-paths',
       layout: lineLayout,
-      paint: { 'line-color': '#CBD5E1', 'line-width': 2.5, 'line-opacity': 0.75, 'line-dasharray': [2, 1.5] },
+      paint: { 'line-color': '#E5E7EB', 'line-width': 2, 'line-opacity': 0.75, 'line-dasharray': [2, 1.5] },
     },
-    { id: 'hole-water-fill', type: 'fill', source: 'hole-water', paint: { 'fill-color': '#0EA5E9', 'fill-opacity': 0.4 } },
+    { id: 'hole-water-fill', type: 'fill', source: 'hole-water', paint: { 'fill-color': '#0EA5E9', 'fill-opacity': 0.45 } },
     { id: 'hole-water-line', type: 'line', source: 'hole-water', layout: lineLayout, paint: { 'line-color': '#38BDF8', 'line-width': 1.5 } },
-    { id: 'hole-bunkers-fill', type: 'fill', source: 'hole-bunkers', paint: { 'fill-color': '#FDE68A', 'fill-opacity': 0.45 } },
-    { id: 'hole-bunkers-line', type: 'line', source: 'hole-bunkers', layout: lineLayout, paint: { 'line-color': '#D4AF37', 'line-width': 1.5 } },
-    { id: 'hole-greens-fill', type: 'fill', source: 'hole-greens', paint: { 'fill-color': '#10B981', 'fill-opacity': 0.42 } },
-    { id: 'hole-greens-line', type: 'line', source: 'hole-greens', layout: lineLayout, paint: { 'line-color': '#FFFFFF', 'line-width': 2.5 } },
+    { id: 'hole-bunkers-fill', type: 'fill', source: 'hole-bunkers', paint: { 'fill-color': '#FDE68A', 'fill-opacity': 0.78 } },
+    { id: 'hole-bunkers-line', type: 'line', source: 'hole-bunkers', layout: lineLayout, paint: { 'line-color': '#F59E0B', 'line-width': 1.5 } },
+    { id: 'hole-fringe-fill', type: 'fill', source: 'hole-fringe', paint: { 'fill-color': '#6EE7B7', 'fill-opacity': 0.55 } },
+    { id: 'hole-greens-fill', type: 'fill', source: 'hole-greens', paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.62 } },
+    { id: 'hole-greens-line', type: 'line', source: 'hole-greens', layout: lineLayout, paint: { 'line-color': '#ECFDF5', 'line-width': 2 } },
     { id: 'hole-greens-line-inner', type: 'line', source: 'hole-greens', layout: lineLayout, paint: { 'line-color': '#6EE7B7', 'line-width': 1.25 } },
     { id: 'hole-centerlines', type: 'line', source: 'hole-centerlines', layout: lineLayout, paint: { 'line-color': '#F8FAFC', 'line-width': 2.25 } },
     {
@@ -815,38 +817,87 @@ function ensureDispersionLayer(map) {
 
 function syncTourPaint(map) {
   const paint = [
-    ['hole-rough-fill', 'fill-color', '#14261C'],
-    ['hole-rough-fill', 'fill-opacity', 0.35],
+    ['hole-rough-fill', 'fill-color', '#143326'],
+    ['hole-rough-fill', 'fill-opacity', 0.38],
     ['hole-woods-fill', 'fill-color', '#0A150F'],
     ['hole-woods-fill', 'fill-opacity', 0.5],
     ['hole-woods-line', 'line-color', '#1F3A2B'],
     ['hole-woods-line', 'line-width', 1],
     ['hole-fairways-fill', 'fill-color', '#10B981'],
-    ['hole-fairways-fill', 'fill-opacity', 0.24],
+    ['hole-fairways-fill', 'fill-opacity', 0.3],
     ['hole-paths-casing', 'line-color', '#0B0D0C'],
     ['hole-paths-casing', 'line-width', 4],
-    ['hole-paths', 'line-color', '#CBD5E1'],
-    ['hole-paths', 'line-width', 2.5],
+    ['hole-paths', 'line-color', '#E5E7EB'],
+    ['hole-paths', 'line-width', 2],
     ['hole-paths', 'line-opacity', 0.75],
     ['hole-fairways-line', 'line-color', '#34D399'],
     ['hole-fairways-line', 'line-width', 1.5],
     ['hole-water-fill', 'fill-color', '#0EA5E9'],
-    ['hole-water-fill', 'fill-opacity', 0.4],
+    ['hole-water-fill', 'fill-opacity', 0.45],
     ['hole-water-line', 'line-color', '#38BDF8'],
     ['hole-water-line', 'line-width', 1.5],
     ['hole-bunkers-fill', 'fill-color', '#FDE68A'],
-    ['hole-bunkers-fill', 'fill-opacity', 0.45],
-    ['hole-bunkers-line', 'line-color', '#D4AF37'],
+    ['hole-bunkers-fill', 'fill-opacity', 0.78],
+    ['hole-bunkers-line', 'line-color', '#F59E0B'],
+    ['hole-fringe-fill', 'fill-color', '#6EE7B7'],
+    ['hole-fringe-fill', 'fill-opacity', 0.55],
     ['hole-bunkers-line', 'line-width', 1.5],
-    ['hole-greens-fill', 'fill-color', '#10B981'],
-    ['hole-greens-fill', 'fill-opacity', 0.42],
-    ['hole-greens-line', 'line-color', '#FFFFFF'],
-    ['hole-greens-line', 'line-width', 2.5],
+    ['hole-greens-fill', 'fill-color', '#22C55E'],
+    ['hole-greens-fill', 'fill-opacity', 0.62],
+    ['hole-greens-line', 'line-color', '#ECFDF5'],
+    ['hole-greens-line', 'line-width', 2],
     ['hole-greens-line-inner', 'line-color', '#6EE7B7'],
   ];
   for (const [layer, prop, value] of paint) {
     if (!map.getLayer(layer)) continue;
     try { map.setPaintProperty(layer, prop, value); } catch { /* layer may still be mounting */ }
+  }
+}
+
+function featuresOfType(featureCollection, featureType) {
+  return {
+    type: 'FeatureCollection',
+    features: (featureCollection?.features || []).filter((feature) => feature?.properties?.featureType === featureType),
+  };
+}
+
+/** Re-attach hole polygons after style.load and whenever the active hole changes. Synthetic corridors stay on the map only. */
+export function syncCourseFeatureLayers(map, featureCollection) {
+  if (!map?.getStyle?.()) return;
+  ensureOverlayLayers(map);
+  const data = featureCollection || emptyFc();
+  setSourceData(map, 'hole-rough', featuresOfType(data, 'rough'));
+  setSourceData(map, 'hole-fairways', featuresOfType(data, 'fairway'));
+  setSourceData(map, 'hole-water', featuresOfType(data, 'hazard'));
+  setSourceData(map, 'hole-bunkers', featuresOfType(data, 'bunker'));
+  setSourceData(map, 'hole-paths', featuresOfType(data, 'cartpath'));
+  setSourceData(map, 'hole-fringe', featuresOfType(data, 'fringe'));
+  setSourceData(map, 'hole-greens', featuresOfType(data, 'green'));
+  syncTourPaint(map);
+  const order = [
+    'hole-woods-fill',
+    'hole-woods-line',
+    'hole-rough-fill',
+    'hole-fairways-fill',
+    'hole-fairways-line',
+    'hole-water-fill',
+    'hole-water-line',
+    'hole-bunkers-fill',
+    'hole-bunkers-line',
+    'hole-paths-casing',
+    'hole-paths',
+    'hole-fringe-fill',
+    'hole-greens-fill',
+    'hole-greens-line',
+    'hole-greens-line-inner',
+    'hole-centerlines',
+    'hole-approach-carry',
+    'hole-approach-green',
+    'hole-shots-line',
+  ];
+  for (const id of order) {
+    if (!map.getLayer(id)) continue;
+    try { map.moveLayer(id); } catch { /* style still settling */ }
   }
 }
 
@@ -1554,7 +1605,7 @@ export default function SatelliteHoleMap({
       safeResize(map);
       ensureOverlayLayers(map);
       ensureDispersionLayer(map);
-      syncTourPaint(map);
+      syncCourseFeatureLayers(map, courseFeatureCollection(geometryRef.current, holeNumRef.current));
       applyBasemapMode(map, modeRef.current === 'schematic', bgRestoreRef.current);
       setMapError('');
       setMapReady(true);
@@ -1594,6 +1645,10 @@ export default function SatelliteHoleMap({
     map.dragRotate?.disable?.();
     map.touchZoomRotate?.disableRotation?.();
     map.keyboard?.disableRotation?.();
+    map.on('style.load', () => {
+      if (mapRef.current !== map) return;
+      syncCourseFeatureLayers(map, courseFeatureCollection(geometryRef.current, holeNumRef.current));
+    });
     map.on('load', () => {
       if (mapRef.current !== map) return;
       try { map.resize(); } catch { /* resize can race unmount */ }
@@ -1682,19 +1737,11 @@ export default function SatelliteHoleMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!mapReady || !map) return;
-    ensureOverlayLayers(map);
-    ensureDispersionLayer(map);
-    syncTourPaint(map);
-    setSourceData(map, 'hole-rough', polygonsFor(holeFeatures, 'rough'));
+    syncCourseFeatureLayers(map, courseFeatureCollection(geometry, holeNum));
     setSourceData(map, 'hole-woods', polygonsFor(holeFeatures, 'woods'));
-    setSourceData(map, 'hole-fairways', polygonsFor(holeFeatures, 'fairway'));
-    setSourceData(map, 'hole-paths', linesFor(holeFeatures, 'cartpath'));
-    setSourceData(map, 'hole-greens', polygonsFor(holeFeatures, 'green'));
-    setSourceData(map, 'hole-bunkers', polygonsFor(holeFeatures, 'bunker'));
-    setSourceData(map, 'hole-water', polygonsFor(holeFeatures, 'water'));
     setSourceData(map, 'hole-centerlines', linesFor(holeFeatures, 'hole'));
     applyBasemapMode(map, mode === 'schematic', bgRestoreRef.current);
-  }, [mapReady, holeFeatures, mode]);
+  }, [mapReady, geometry, holeNum, holeFeatures, mode]);
 
   useEffect(() => {
     const map = mapRef.current;

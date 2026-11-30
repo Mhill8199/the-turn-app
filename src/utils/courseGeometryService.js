@@ -299,6 +299,8 @@ function pickLandscape(primary, fallback) {
     courseBoundary: read('courseBoundary'),
     roughPolygons: read('roughPolygons'),
     woodsPolygons: read('woodsPolygons'),
+    waterPolygons: read('waterPolygons'),
+    sandPolygons: read('sandPolygons'),
   };
 }
 
@@ -371,10 +373,17 @@ way["golf"="fairway"]${around};
 relation["golf"="fairway"]${around};
 way["golf"="bunker"]${around};
 relation["golf"="bunker"]${around};
-way["golf"="cartpath"]${around};
-way["highway"="path"]["golf"]${around};
-way["highway"~"^(path|track|service)$"]${around};
 way["golf"="rough"]${around};
+relation["golf"="rough"]${around};
+way["golf"="water_hazard"]${around};
+relation["golf"="water_hazard"]${around};
+way["golf"="lateral_water_hazard"]${around};
+relation["golf"="lateral_water_hazard"]${around};
+way["golf"="cartpath"]${around};
+relation["golf"="cartpath"]${around};
+way["natural"="water"]${around};
+way["natural"="sand"]${around};
+way["highway"~"^(path|track|service)$"]["golf"!~"no"]${around};
 way["natural"="wood"]${around};
 way["landuse"="forest"]${around};
 );out geom;`;
@@ -425,7 +434,7 @@ async function fetchOverpassElements(coordinates, signal) {
 }
 
 function emptyShapeBucket() {
-  return { tee: [], fairway: [], bunker: [], green: [], line: null };
+  return { tee: [], fairway: [], bunker: [], green: [], rough: [], hazard: [], line: null };
 }
 
 function sameCoord(a, b) {
@@ -685,8 +694,9 @@ function collectLandscape(elements, coordinates) {
   const boundaryParts = [];
   const roughParts = [];
   const woodParts = [];
+  const waterParts = [];
+  const sandParts = [];
   const cartLines = [];
-  const golfPathLines = [];
   const genericLines = [];
   for (const element of elements || []) {
     if (element?.type !== 'way' && element?.type !== 'relation') continue;
@@ -694,17 +704,23 @@ function collectLandscape(elements, coordinates) {
     if (tags.leisure === 'golf_course') boundaryParts.push(...elementPolygons(element));
     if (tags.golf === 'rough') roughParts.push(...elementPolygons(element));
     if (tags.natural === 'wood' || tags.landuse === 'forest') woodParts.push(...elementPolygons(element));
+    if (tags.golf === 'water_hazard' || tags.golf === 'lateral_water_hazard' || tags.natural === 'water') {
+      waterParts.push(...elementPolygons(element));
+    }
+    if (tags.natural === 'sand') sandParts.push(...elementPolygons(element));
     const lines = osmElementRings(element).filter((line) => line.length >= 2);
+    const highway = String(tags.highway || '');
     if (tags.golf === 'cartpath') cartLines.push(...lines);
-    else if (tags.highway === 'path' && tags.golf != null && String(tags.golf) !== '') golfPathLines.push(...lines);
-    else if (/^(path|track|service)$/.test(String(tags.highway || ''))) genericLines.push(...lines);
+    else if (/^(path|track|service)$/.test(highway) && String(tags.golf || '') !== 'no') genericLines.push(...lines);
   }
   const courseBoundary = chooseBoundary(boundaryParts, center);
   const boundaryRings = ringsAsLngLat(courseBoundary);
   const rough = filterAreaPolygons(roughParts, boundaryRings, center, 40, 900);
   const woods = filterAreaPolygons(woodParts, boundaryRings, center, 70, 700);
+  const water = filterAreaPolygons(waterParts, boundaryRings, center, 50, 800);
+  const sand = filterAreaPolygons(sandParts, boundaryRings, center, 40, 400);
   const paths = [];
-  for (const line of [...cartLines, ...golfPathLines]) {
+  for (const line of cartLines) {
     if (lineNearBoundary(line, boundaryRings, 80)) paths.push(line);
   }
   if (boundaryRings.length) {
@@ -715,6 +731,8 @@ function collectLandscape(elements, coordinates) {
     courseBoundary,
     roughPolygons: geometryFromRings(rough),
     woodsPolygons: geometryFromRings(woods),
+    waterPolygons: geometryFromRings(water),
+    sandPolygons: geometryFromRings(sand),
   };
 }
 
@@ -967,6 +985,8 @@ function bucketFromCluster(cluster) {
     if (piece.kind === 'fairway') bucket.fairway.push(...piece.rings);
     if (piece.kind === 'bunker') bucket.bunker.push(...piece.rings);
     if (piece.kind === 'green') bucket.green.push(...piece.rings);
+    if (piece.kind === 'rough') bucket.rough.push(...piece.rings);
+    if (piece.kind === 'hazard') bucket.hazard.push(...piece.rings);
   }
   return bucket;
 }
@@ -980,17 +1000,18 @@ function mergeOverpass(record, elements, coordinates, course) {
     const tags = element.tags || {};
     const number = osmRef(tags);
     const kind = String(tags.golf || '');
-    if (!number || !['hole', 'green', 'tee', 'fairway', 'bunker'].includes(kind)) continue;
-    const rings = osmElementRings(element).filter((ring) => ring.length >= (kind === 'hole' ? 2 : 4));
+    const shapeKind = kind === 'water_hazard' || kind === 'lateral_water_hazard' ? 'hazard' : kind;
+    if (!number || !['hole', 'green', 'tee', 'fairway', 'bunker', 'rough', 'hazard'].includes(shapeKind)) continue;
+    const rings = osmElementRings(element).filter((ring) => ring.length >= (shapeKind === 'hole' ? 2 : 4));
     if (!rings.length) continue;
-    const centroid = pieceCentroid(rings) || (kind === 'hole' ? rings[0][Math.floor(rings[0].length / 2)] : null);
+    const centroid = pieceCentroid(rings) || (shapeKind === 'hole' ? rings[0][Math.floor(rings[0].length / 2)] : null);
     pieces.push({
       key: element.id == null ? '' : `${element.type}/${element.id}`,
       number,
-      kind,
+      kind: shapeKind,
       rings,
       centroid,
-      lengthMeters: kind === 'hole' ? polylineMeters(rings[0]) : null,
+      lengthMeters: shapeKind === 'hole' ? polylineMeters(rings[0]) : null,
       par: finite(tags.par),
     });
   }
@@ -1031,6 +1052,11 @@ function mergeOverpass(record, elements, coordinates, course) {
       if (bucket.fairway.length) next.fairway = geometryFromRings(bucket.fairway);
       if (bucket.bunker.length) next.bunkers = geometryFromRings(bucket.bunker);
       if (bucket.green.length) next.green = geometryFromRings(bucket.green);
+      if (bucket.rough.length) next.rough = geometryFromRings(bucket.rough);
+      if (bucket.hazard.length && !next.penalty_areas) next.penalty_areas = geometryFromRings(bucket.hazard);
+    }
+    if (!finite(next.yardage ?? next.yards) && best.lengthMeters) {
+      next.yardage = Math.round(best.lengthMeters / YARDS_TO_METERS);
     }
     const greenCenter = pieceCentroid(bucket.green);
     let lineStart = bucket.line?.[0] || null;
@@ -1651,6 +1677,332 @@ export async function searchGolfCourses(query, { signal, userLat, userLon } = {}
   }
 }
 
+const NAMED_TEES = [
+  { id: 'tips', name: 'Tips', color: 'black', mult: 1.06 },
+  { id: 'blue', name: 'Blue', color: 'blue', mult: 1 },
+  { id: 'white', name: 'White', color: 'white', mult: 0.93 },
+  { id: 'gold', name: 'Gold', color: 'gold', mult: 0.88 },
+  { id: 'forward', name: 'Forward', color: 'green', mult: 0.84 },
+];
+
+function positiveStat(value) {
+  const number = finite(value);
+  return number != null && number > 0 ? number : null;
+}
+
+function sumPositive(holes, read) {
+  if (!Array.isArray(holes)) return null;
+  let sum = 0;
+  let any = false;
+  for (const hole of holes) {
+    const value = positiveStat(read(hole));
+    if (value == null) continue;
+    sum += value;
+    any = true;
+  }
+  return any ? sum : null;
+}
+
+function namedTeeKey(tee) {
+  const raw = `${tee?.id || ''} ${tee?.name || ''} ${tee?.label || ''} ${tee?.color || ''}`.toLowerCase();
+  if (/\b(tips|championship)\b/.test(raw) || raw.includes('black')) return 'tips';
+  if (raw.includes('blue')) return 'blue';
+  if (raw.includes('white')) return 'white';
+  if (raw.includes('gold') || raw.includes('yellow')) return 'gold';
+  if (raw.includes('forward') || /\bred\b/.test(raw)) return 'forward';
+  return '';
+}
+
+function readTeeYardage(tee) {
+  return positiveStat(tee?.total_yards ?? tee?.totalYards ?? tee?.yardage ?? tee?.yards ?? tee?.length)
+    ?? sumPositive(tee?.holes, (hole) => hole?.yardage ?? hole?.yards ?? hole?.length);
+}
+
+function readTeeSlope(tee) {
+  const men = tee?.men && typeof tee.men === 'object' ? tee.men : null;
+  const women = tee?.women && typeof tee.women === 'object' ? tee.women : null;
+  const slope = positiveStat(
+    tee?.slope_rating ?? tee?.slopeRating ?? tee?.slope
+    ?? tee?.mens_slope ?? men?.slope_rating ?? men?.slopeRating ?? men?.slope
+    ?? tee?.womens_slope ?? women?.slope_rating ?? women?.slopeRating ?? women?.slope
+  );
+  return slope == null ? null : Math.round(slope);
+}
+
+function readTeeRating(tee) {
+  const men = tee?.men && typeof tee.men === 'object' ? tee.men : null;
+  const women = tee?.women && typeof tee.women === 'object' ? tee.women : null;
+  const rating = positiveStat(
+    tee?.course_rating ?? tee?.courseRating ?? tee?.rating
+    ?? tee?.mens_rating ?? men?.course_rating ?? men?.courseRating ?? men?.rating
+    ?? tee?.womens_rating ?? women?.course_rating ?? women?.courseRating ?? women?.rating
+  );
+  return rating == null ? null : Math.round(rating * 10) / 10;
+}
+
+function readTeePar(tee, holes) {
+  const par = positiveStat(tee?.par_total ?? tee?.parTotal ?? tee?.par)
+    ?? sumPositive(tee?.holes, (hole) => hole?.par)
+    ?? sumPositive(holes, (hole) => hole?.par);
+  return par == null ? null : Math.round(par);
+}
+
+function cardHoles(rows) {
+  return (Array.isArray(rows) ? rows : []).map((hole, index) => ({
+    number: positiveStat(hole?.number ?? hole?.holeNumber) || index + 1,
+    par: positiveStat(hole?.par),
+    yardage: positiveStat(hole?.yardage ?? hole?.yards ?? hole?.length ?? hole?.centerYards),
+    handicap: positiveStat(hole?.handicap ?? hole?.hcp ?? hole?.strokeIndex),
+  })).filter((hole) => hole.number >= 1 && hole.number <= 18);
+}
+
+function baselineCard(tees, holes) {
+  const published = (Array.isArray(tees) ? tees : []).filter((tee) => readTeeYardage(tee));
+  const blue = published.find((tee) => namedTeeKey(tee) === 'blue');
+  const named = published.find((tee) => namedTeeKey(tee));
+  const source = blue || (holes && sumPositive(holes, (hole) => hole?.yardage ?? hole?.yards ?? hole?.centerYards) ? { holes } : null) || named || published[0] || null;
+  const rows = cardHoles(source?.holes?.length ? source.holes : holes);
+  const key = namedTeeKey(source);
+  const spec = NAMED_TEES.find((item) => item.id === key);
+  const mult = blue || !spec ? 1 : spec.mult;
+  return { holes: rows, mult: mult || 1 };
+}
+
+function scaleCard(rows, factor) {
+  return (rows || []).map((hole) => ({
+    number: hole.number,
+    ...(hole.par ? { par: hole.par } : {}),
+    ...(hole.yardage ? { yardage: Math.max(1, Math.round(hole.yardage * factor)) } : {}),
+    ...(hole.handicap ? { handicap: hole.handicap } : {}),
+  }));
+}
+
+function deriveRating(yards, par, anchor) {
+  if (!(yards > 0)) return null;
+  if (anchor?.rating && anchor?.yardage) {
+    return Math.round((anchor.rating + (yards - anchor.yardage) / 220) * 10) / 10;
+  }
+  const parValue = par || 72;
+  const standard = parValue * (6400 / 72);
+  return Math.round((parValue + (yards - standard) / 220) * 10) / 10;
+}
+
+function deriveSlope(yards, par, anchor) {
+  if (!(yards > 0)) return null;
+  if (anchor?.slope && anchor?.yardage) {
+    return Math.round(Math.min(155, Math.max(55, anchor.slope * (yards / anchor.yardage))));
+  }
+  const parValue = par || 72;
+  const standard = parValue * (6500 / 72);
+  return Math.round(Math.min(155, Math.max(55, 113 * (yards / standard))));
+}
+
+/** Yardage, rating, slope, and par for each tee. Named boxes are scaled from the scorecard or hole lengths. */
+export function normalizeCourseTees(tees, holes) {
+  const incoming = Array.isArray(tees) ? tees.filter(Boolean) : [];
+  const base = baselineCard(incoming, holes);
+  const blueHoles = scaleCard(base.holes, base.mult ? 1 / base.mult : 1);
+  const blueYards = sumPositive(blueHoles, (hole) => hole.yardage);
+  const par = readTeePar(incoming.find((tee) => readTeePar(tee, holes)) || {}, holes) ?? (sumPositive(blueHoles, (hole) => hole.par) ? Math.round(sumPositive(blueHoles, (hole) => hole.par)) : null);
+  let anchor = null;
+  for (const tee of incoming) {
+    const rating = readTeeRating(tee);
+    const slope = readTeeSlope(tee);
+    const yardage = readTeeYardage(tee) ?? blueYards;
+    if ((rating || slope) && yardage && !anchor) anchor = { rating, slope, yardage };
+    else if (anchor && rating && !anchor.rating) anchor = { ...anchor, rating };
+    else if (anchor && slope && !anchor.slope) anchor = { ...anchor, slope };
+  }
+  const finish = (tee, mult) => {
+    const key = namedTeeKey(tee);
+    const spec = NAMED_TEES.find((item) => item.id === key);
+    const scale = spec?.mult || mult || 1;
+    const own = cardHoles(tee?.holes);
+    const scaled = scaleCard(blueHoles, scale);
+    const holeRows = (own.length ? own : scaled).map((hole) => {
+      const fill = scaled.find((item) => item.number === hole.number);
+      return {
+        ...hole,
+        par: hole.par || fill?.par || null,
+        yardage: hole.yardage || fill?.yardage || null,
+      };
+    }).filter((hole) => hole.number);
+    const yardage = readTeeYardage({ ...tee, holes: holeRows }) ?? (blueYards ? Math.round(blueYards * scale) : null);
+    const rating = readTeeRating(tee) ?? (yardage ? deriveRating(yardage, par, anchor) : null);
+    const slope = readTeeSlope(tee) ?? (yardage ? deriveSlope(yardage, par, anchor) : null);
+    const id = String(tee?.id || spec?.id || key || tee?.name || 'tee');
+    return {
+      id,
+      name: tee?.name || tee?.label || spec?.name || id,
+      label: tee?.label || tee?.name || spec?.name || id,
+      color: tee?.color || spec?.color || key || '',
+      yardage: yardage || null,
+      totalYards: yardage || null,
+      rating,
+      slope,
+      par,
+      holes: holeRows,
+      ...(tee?.mult ? { mult: tee.mult } : spec ? { mult: spec.mult } : {}),
+      ...(tee?.y ? { y: tee.y } : {}),
+    };
+  };
+  const hasLengths = Boolean(blueYards || par);
+  if (!incoming.length) {
+    if (!hasLengths) return [];
+    return NAMED_TEES.map((tee) => finish(tee, tee.mult));
+  }
+  return incoming.map((tee) => finish(tee, namedTeeKey(tee) ? (NAMED_TEES.find((item) => item.id === namedTeeKey(tee))?.mult || 1) : 1));
+}
+
+export function preferredTeeId(tees) {
+  const list = Array.isArray(tees) ? tees : [];
+  const blue = list.find((tee) => tee?.id === 'blue' || /blue/i.test(tee?.name || tee?.label || ''));
+  if (blue?.id) return String(blue.id);
+  const white = list.find((tee) => tee?.id === 'white' || /white/i.test(tee?.name || tee?.label || ''));
+  return String((white || list[0])?.id || '');
+}
+
+function featureRings(value) {
+  return ringsAsLngLat(value).filter((ring) => ring.length >= 4).map(closePairRing);
+}
+
+function bufferRingMeters(ring, meters) {
+  const center = centroidOfRing(ring);
+  if (!center) return null;
+  const next = ring.map((point) => {
+    const dist = metersBetween(center, point);
+    if (!Number.isFinite(dist) || dist < 0.25) return [point[0], point[1]];
+    const scale = (dist + meters) / dist;
+    return [center[0] + (point[0] - center[0]) * scale, center[1] + (point[1] - center[1]) * scale];
+  });
+  return closePairRing(next);
+}
+
+function corridorRingMeters(start, end, halfMeters) {
+  const a = asPair(start);
+  const b = asPair(end);
+  if (!a || !b || metersBetween(a, b) < 8) return null;
+  const lat = ((a[1] + b[1]) * Math.PI) / 360;
+  const mx = Math.cos(lat) * 111320;
+  const my = 110540;
+  const dx = (b[0] - a[0]) * mx;
+  const dy = (b[1] - a[1]) * my;
+  const len = Math.hypot(dx, dy) || 1;
+  const ox = ((-dy / len) * halfMeters) / mx;
+  const oy = ((dx / len) * halfMeters) / my;
+  return [
+    [a[0] + ox, a[1] + oy],
+    [b[0] + ox, b[1] + oy],
+    [b[0] - ox, b[1] - oy],
+    [a[0] - ox, a[1] - oy],
+    [a[0] + ox, a[1] + oy],
+  ];
+}
+
+function polygonFeature(featureType, rings, properties) {
+  const closed = (rings || []).filter((ring) => Array.isArray(ring) && ring.length >= 4);
+  if (!closed.length) return null;
+  return {
+    type: 'Feature',
+    properties: { featureType, kind: featureType === 'hazard' ? 'water' : featureType, isSynthetic: false, ...properties },
+    geometry: closed.length === 1
+      ? { type: 'Polygon', coordinates: [closed[0]] }
+      : { type: 'MultiPolygon', coordinates: closed.map((ring) => [ring]) },
+  };
+}
+
+function lineFeatures(value, properties) {
+  const features = [];
+  const pushLine = (line) => {
+    if (!Array.isArray(line) || line.length < 2 || !Array.isArray(line[0])) return;
+    features.push({
+      type: 'Feature',
+      properties: { featureType: 'cartpath', kind: 'cartpath', isSynthetic: false, ...properties },
+      geometry: { type: 'LineString', coordinates: line },
+    });
+  };
+  if (!value) return features;
+  if (value.type === 'FeatureCollection') {
+    for (const feature of value.features || []) {
+      if (feature?.geometry?.type === 'LineString') pushLine(feature.geometry.coordinates);
+      if (feature?.geometry?.type === 'MultiLineString') {
+        for (const line of feature.geometry.coordinates || []) pushLine(line);
+      }
+    }
+    return features;
+  }
+  if (value.type === 'LineString') pushLine(value.coordinates);
+  if (value.type === 'MultiLineString') {
+    for (const line of value.coordinates || []) pushLine(line);
+  }
+  return features;
+}
+
+/**
+ * GeoJSON hole layers. Synthetic tee-to-green corridors are marked and are not written to course storage.
+ * Green fringe is a 2.5 m collar around each real green.
+ */
+export function courseFeatureCollection(record, holeNumber) {
+  const features = [];
+  const wanted = Number(holeNumber);
+  const holes = (Array.isArray(record?.holes) ? record.holes : []).filter((hole) => (
+    !Number.isFinite(wanted) || Number(hole?.number) === wanted
+  ));
+  const pushPoly = (featureType, rings, extra) => {
+    const feature = polygonFeature(featureType, rings, extra);
+    if (feature) features.push(feature);
+  };
+  for (const hole of holes) {
+    const number = Number(hole?.number);
+    const greens = [
+      ...featureRings(hole?.green),
+      ...featureRings(hole?.greenGeo),
+      ...featureRings(hole?.greenRings),
+    ];
+    const fairways = [...featureRings(hole?.fairway), ...featureRings(hole?.fairwayGeo)];
+    const roughs = [...featureRings(hole?.rough), ...featureRings(hole?.roughPolygons)];
+    const bunkers = [...featureRings(hole?.bunkers), ...featureRings(hole?.bunkersGeo)];
+    const hazards = [
+      ...featureRings(hole?.penalty_areas),
+      ...featureRings(hole?.hazards),
+      ...featureRings(hole?.water),
+    ];
+    pushPoly('rough', roughs, { holeNumber: number });
+    pushPoly('fairway', fairways, { holeNumber: number });
+    pushPoly('hazard', hazards, { holeNumber: number });
+    pushPoly('bunker', bunkers, { holeNumber: number });
+    const fringe = greens.map((ring) => bufferRingMeters(ring, 2.5)).filter(Boolean);
+    pushPoly('fringe', fringe, { holeNumber: number });
+    pushPoly('green', greens, { holeNumber: number });
+    features.push(...lineFeatures(hole?.cartPaths, { holeNumber: number }));
+    const tee = asPair(hole?.teeCenter) || pairFromPoint(hole?.tee);
+    const green = asPair(hole?.greenCenter) || pairFromPoint(hole?.green);
+    if (tee && green && !fairways.length && !roughs.length) {
+      const roughRing = corridorRingMeters(tee, green, 32);
+      const fairwayRing = corridorRingMeters(tee, green, 16);
+      if (roughRing) {
+        features.push({
+          type: 'Feature',
+          properties: { featureType: 'rough', kind: 'rough', holeNumber: number, isSynthetic: true },
+          geometry: { type: 'Polygon', coordinates: [roughRing] },
+        });
+      }
+      if (fairwayRing) {
+        features.push({
+          type: 'Feature',
+          properties: { featureType: 'fairway', kind: 'fairway', holeNumber: number, isSynthetic: true },
+          geometry: { type: 'Polygon', coordinates: [fairwayRing] },
+        });
+      }
+    }
+  }
+  pushPoly('rough', featureRings(record?.roughPolygons), { holeNumber: null });
+  pushPoly('hazard', featureRings(record?.waterPolygons), { holeNumber: null });
+  pushPoly('bunker', featureRings(record?.sandPolygons), { holeNumber: null });
+  features.push(...lineFeatures(record?.cartPaths, { holeNumber: null }));
+  return { type: 'FeatureCollection', features };
+}
+
 export async function hydrateGolfCourse(course, { signal, forceRefresh = false } = {}) {
   const target = courseGeometryTarget(course);
   if (!target.publicId && !target.coordinates) return null;
@@ -1734,6 +2086,10 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
     normalized = { ...normalized, ...savedLandscape };
   }
   normalized = annotateGreenYardages(normalized);
+  normalized = {
+    ...normalized,
+    tees: normalizeCourseTees(normalized?.tees, normalized?.holes),
+  };
   if (online) {
     try {
       normalized = await attachElevationDeltas(normalized, signal);
@@ -1747,6 +2103,8 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
       courseBoundary: normalized?.courseBoundary,
       roughPolygons: normalized?.roughPolygons,
       woodsPolygons: normalized?.woodsPolygons,
+      waterPolygons: normalized?.waterPolygons,
+      sandPolygons: normalized?.sandPolygons,
       isSynthetic: false,
     });
   }

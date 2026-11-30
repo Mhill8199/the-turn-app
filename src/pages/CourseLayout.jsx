@@ -43,7 +43,7 @@ import {
 } from '../utils/globalCourseCatalog';
 import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import { placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
-import { attachCourseAddresses, courseGeometryTarget, formatCourseAddress, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
+import { attachCourseAddresses, courseGeometryTarget, formatCourseAddress, hydrateGolfCourse, normalizeCourseTees, preferredTeeId, searchGolfCourses } from '../utils/courseGeometryService';
 import CourseAddressLine from '../components/CourseAddressLine';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
@@ -112,6 +112,8 @@ function activeRoundTitle(course) {
 }
 
 function TeeBoxSelector({ tees, teeId, onChange }) {
+  const { formatDistance } = useUnits();
+  const selectedTee = (tees || []).find((tee) => tee.id === teeId) || null;
   if (!tees?.length) {
     return (
       <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -119,25 +121,42 @@ function TeeBoxSelector({ tees, teeId, onChange }) {
       </p>
     );
   }
+  const yardage = Number(selectedTee?.yardage ?? selectedTee?.totalYards);
+  const rating = Number(selectedTee?.rating);
+  const slope = Number(selectedTee?.slope);
+  const par = Number(selectedTee?.par);
   return (
-    <div className="flex items-center justify-between gap-1.5">
-      <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Tee Box</span>
-      <div className="flex gap-1.5 overflow-x-auto">
-        {tees.map((tee) => {
-          const selected = tee.id === teeId;
-          return (
-            <button
-              key={tee.id}
-              type="button"
-              onClick={() => onChange(tee.id)}
-              className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected ? 'bg-emerald-700 text-ink border-emerald-700' : ''}`}
-              style={selected ? undefined : { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            >
-              {tee.label || tee.name || tee.id}
-            </button>
-          );
-        })}
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Tee Box</span>
+        <div className="flex gap-1.5 overflow-x-auto">
+          {tees.map((tee) => {
+            const selected = tee.id === teeId;
+            return (
+              <button
+                key={tee.id}
+                type="button"
+                onClick={() => onChange(tee.id)}
+                className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected ? 'border-[#B45309] bg-[#F59E0B] text-[#B45309]' : ''}`}
+                style={selected ? undefined : { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                {tee.label || tee.name || tee.id}
+              </button>
+            );
+          })}
+        </div>
       </div>
+      {selectedTee ? (
+        <p className="text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+          {Number.isFinite(yardage) && yardage > 0 ? formatDistance(yardage) : '—'}
+          {' · '}
+          {Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : '—'}
+          {' / '}
+          {Number.isFinite(slope) && slope > 0 ? Math.round(slope) : '—'}
+          {' · Par '}
+          {Number.isFinite(par) && par > 0 ? par : '—'}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -627,10 +646,28 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     localStorage.setItem(SCORES_KEY, JSON.stringify(scores));
   }, [scores]);
 
+  const selectedTeeRef = useRef(null);
   useEffect(() => {
     if (mode === 'finder') return;
-    writeRoundSession(isRoundActive ? { active: true, holeIdx, courseId, ...(teeId ? { teeId } : {}) } : null);
-  }, [mode, isRoundActive, holeIdx, courseId, teeId]);
+    const tee = selectedTeeRef.current;
+    writeRoundSession(isRoundActive ? {
+      active: true,
+      holeIdx,
+      courseId,
+      ...(teeId ? { teeId } : {}),
+      ...(tee ? {
+        selectedTee: {
+          name: tee.name,
+          color: tee.color,
+          yardage: tee.yardage,
+          rating: tee.rating,
+          slope: tee.slope,
+          par: tee.par,
+          holes: tee.holes || [],
+        },
+      } : {}),
+    } : null);
+  }, [mode, isRoundActive, holeIdx, courseId, teeId, courseGeometry]);
 
   useEffect(() => {
     localStorage.setItem(PINS_KEY, JSON.stringify(missPins));
@@ -812,15 +849,22 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     return tees.filter((tee) => tee && tee.id && Array.isArray(tee.holes) && tee.holes.length);
   }, [courseGeometry]);
   const golfIntelCourse = courseGeometry?.source === 'golf-intel' || Boolean(activeCourse?.publicId || activeCourse?.golf_intel_id);
-  const selectedTee = officialTees.find((tee) => tee.id === teeId) || officialTees[0] || null;
-  const teeChoices = officialTees.length
-    ? officialTees.map((tee) => ({ id: tee.id, label: tee.name || tee.id }))
-    : (golfIntelCourse ? [] : TEE_BOXES);
+  const statTees = useMemo(() => {
+    const source = officialTees.length ? officialTees : TEE_BOXES;
+    const holes = courseGeometry?.holes?.length ? courseGeometry.holes : activeCourse?.holes;
+    return normalizeCourseTees(source, holes || []);
+  }, [officialTees, courseGeometry, activeCourse]);
+  const selectedTee = statTees.find((tee) => tee.id === teeId)
+    || officialTees.find((tee) => tee.id === teeId)
+    || statTees[0]
+    || null;
+  selectedTeeRef.current = selectedTee;
+  const teeChoices = statTees.length ? statTees : (golfIntelCourse ? [] : TEE_BOXES);
 
   useEffect(() => {
-    if (!officialTees.length) return;
-    if (!officialTees.some((tee) => tee.id === teeId)) setTeeId(officialTees[0].id);
-  }, [officialTees, teeId]);
+    if (!statTees.length) return;
+    if (!statTees.some((tee) => tee.id === teeId)) setTeeId(preferredTeeId(statTees));
+  }, [statTees, teeId]);
 
   const layoutHoles = useMemo(() => {
     const count = activeCourse.holeCount === 9 ? 9 : 18;
@@ -828,16 +872,26 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     const cards = new Map((activeCourse.holes || []).map((hole) => [hole.number, hole]));
     const mapped = new Map((courseGeometry?.holes || []).map((hole) => [Number(hole.number), hole]));
     const teeCards = new Map((selectedTee?.holes || []).map((hole) => [Number(hole.number), hole]));
-    const useOfficial = golfIntelCourse || Boolean(selectedTee);
+    const useOfficial = officialTees.length > 0 || (golfIntelCourse && Boolean(selectedTee?.holes?.length));
     return skeleton.map((base) => {
       const card = cards.get(base.number);
       const geo = mapped.get(base.number);
       const teeHole = teeCards.get(base.number);
+      const teeYards = knownScore(teeHole?.yardage ?? teeHole?.yards);
+      const geoCenter = reportedNumber(geo?.centerYards);
+      const geoFront = reportedNumber(geo?.frontYards);
+      const geoBack = reportedNumber(geo?.backYards);
+      const depthRatio = teeYards && geoCenter ? teeYards / geoCenter : 1;
+      const depth = {
+        frontYards: geoFront == null ? null : Math.round(geoFront * depthRatio),
+        centerYards: teeYards ?? geoCenter,
+        backYards: geoBack == null ? null : Math.round(geoBack * depthRatio),
+      };
       if (useOfficial) {
         return {
           number: base.number,
           par: knownScore(teeHole?.par ?? geo?.par),
-          yards: knownScore(teeHole?.yardage ?? teeHole?.yards ?? geo?.yards),
+          yards: teeYards ?? knownScore(geo?.yards),
           handicap: knownScore(teeHole?.handicap ?? teeHole?.hcp ?? teeHole?.strokeIndex ?? geo?.handicap),
           bearingDeg: card?.bearingDeg || geo?.bearingDeg || base.bearingDeg,
           bunkerStart: null,
@@ -846,9 +900,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           greenSlope: card?.greenSlope || '',
           note: '',
           elevationDeltaFt: reportedNumber(geo?.elevationDeltaFt),
-          frontYards: reportedNumber(geo?.frontYards),
-          centerYards: reportedNumber(geo?.centerYards),
-          backYards: reportedNumber(geo?.backYards),
+          frontYards: depth.frontYards,
+          centerYards: depth.centerYards,
+          backYards: depth.backYards,
           lat: reportedNumber(geo?.tee?.lat) ?? pairCoord(geo?.teeCenter, 1),
           lon: reportedNumber(geo?.tee?.lon ?? geo?.tee?.lng) ?? pairCoord(geo?.teeCenter, 0),
         };
@@ -863,14 +917,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         bearingDeg: card?.bearingDeg || geo?.bearingDeg || base.bearingDeg,
         handicap: Number.isFinite(Number(handicap)) && Number(handicap) > 0 ? Number(handicap) : undefined,
         elevationDeltaFt: reportedNumber(geo?.elevationDeltaFt) ?? reportedNumber(card?.elevationDeltaFt),
-        frontYards: reportedNumber(geo?.frontYards),
-        centerYards: reportedNumber(geo?.centerYards),
-        backYards: reportedNumber(geo?.backYards),
+        frontYards: depth.frontYards,
+        centerYards: depth.centerYards,
+        backYards: depth.backYards,
         lat: reportedNumber(geo?.tee?.lat) ?? pairCoord(geo?.teeCenter, 1),
         lon: reportedNumber(geo?.tee?.lon ?? geo?.tee?.lng) ?? pairCoord(geo?.teeCenter, 0),
       };
     });
-  }, [activeCourse, courseGeometry, selectedTee, golfIntelCourse]);
+  }, [activeCourse, courseGeometry, selectedTee, golfIntelCourse, officialTees.length]);
 
   const baseHole = layoutHoles[holeIdx] || layoutHoles[0] || {
     number: 1,
@@ -898,12 +952,21 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   }, [activeCourse.lat, activeCourse.lon, useSatTiles, satZoom]);
 
   const scaleStarterTee = !officialTees.length && !golfIntelCourse;
+  const teeMult = scaleStarterTee ? (Number(activeTee.mult) || 1) : 1;
+  const scaleTeeLength = (value) => {
+    const number = reportedNumber(value);
+    if (number == null) return null;
+    return scaleStarterTee ? Math.round(number * teeMult) : number;
+  };
   const activeHole = {
     ...baseHole,
     par: knownScore(baseHole.par),
     yards: knownScore(baseHole.yards) == null
       ? null
       : (scaleStarterTee ? Math.round(knownScore(baseHole.yards) * activeTee.mult) : knownScore(baseHole.yards)),
+    frontYards: scaleTeeLength(baseHole.frontYards),
+    centerYards: scaleTeeLength(baseHole.centerYards) ?? scaleTeeLength(baseHole.yards),
+    backYards: scaleTeeLength(baseHole.backYards),
     bunkerStart: scaleStarterTee && baseHole.bunkerStart ? Math.round(baseHole.bunkerStart * activeTee.mult) : (baseHole.bunkerStart || null),
     bunkerEnd: scaleStarterTee && baseHole.bunkerEnd ? Math.round(baseHole.bunkerEnd * activeTee.mult) : (baseHole.bunkerEnd || null),
     waterCarry: scaleStarterTee && baseHole.waterCarry ? Math.round(baseHole.waterCarry * activeTee.mult) : (baseHole.waterCarry || null),
@@ -1562,7 +1625,20 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         city: city === 'Location Pending' ? '' : city,
         state: state === 'Location Pending' ? '' : state,
         playedAt: new Date().toISOString(),
-        teeBox: String(activeTee.label || activeTee.id || '').trim(),
+        teeBox: String(selectedTee?.name || activeTee.label || activeTee.id || '').trim(),
+        yardage: reportedNumber(selectedTee?.yardage ?? selectedTee?.totalYards),
+        courseRating: reportedNumber(selectedTee?.rating),
+        slope: reportedNumber(selectedTee?.slope),
+        par: reportedNumber(selectedTee?.par),
+        selectedTee: selectedTee ? {
+          name: selectedTee.name,
+          color: selectedTee.color,
+          yardage: selectedTee.yardage,
+          rating: selectedTee.rating,
+          slope: selectedTee.slope,
+          par: selectedTee.par,
+          holes: selectedTee.holes || [],
+        } : null,
         golfBall: activeCourse?.golfBall || readGamerBall(),
         holes,
       };
@@ -1624,9 +1700,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           if (onRoundFinished) onRoundFinished(summary);
           else setIsRoundActive(false);
         }}
-        centerYards={reportedNumber(liveYards?.centerYards) ?? reportedNumber(activeHole.centerYards) ?? reportedNumber(activeHole.yards)}
-        frontYards={reportedNumber(liveYards?.frontYards) ?? frontYards}
-        backYards={reportedNumber(liveYards?.backYards) ?? backYards}
+        centerYards={reportedNumber(activeHole.centerYards) ?? reportedNumber(activeHole.yards) ?? reportedNumber(liveYards?.centerYards)}
+        frontYards={reportedNumber(activeHole.frontYards) ?? reportedNumber(liveYards?.frontYards) ?? frontYards}
+        backYards={reportedNumber(activeHole.backYards) ?? reportedNumber(liveYards?.backYards) ?? backYards}
         pinYards={livePin}
         windSpeedMph={weather?.windSpeedMph}
         windDirDeg={weather?.windDirDeg}
