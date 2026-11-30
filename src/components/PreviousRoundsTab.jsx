@@ -170,7 +170,7 @@ function RoundEditor({ round, onCancel, onSaved }) {
   const [playedOn, setPlayedOn] = useState(() => dateInputValue(round.playedAt));
   const [teeBox, setTeeBox] = useState(round.teeBox || '');
   const savedBall = round.golfBall || readGamerBall();
-  const [ballModel, setBallModel] = useState(savedBall?.custom ? CUSTOM_GOLF_BALL : (savedBall?.model || POPULAR_GOLF_BALLS[0].name));
+  const [ballModel, setBallModel] = useState(savedBall?.custom ? CUSTOM_GOLF_BALL : (savedBall?.name || savedBall?.model || POPULAR_GOLF_BALLS[0].name));
   const [customBrand, setCustomBrand] = useState(savedBall?.customBrand || '');
   const [customModel, setCustomModel] = useState(savedBall?.customModel || '');
   const [finish, setFinish] = useState(normalizeGolfBallFinish(savedBall?.finish));
@@ -238,6 +238,7 @@ function RoundEditor({ round, onCancel, onSaved }) {
           onCustomModel={setCustomModel}
           finish={finish}
           onFinish={setFinish}
+          persistGamerBall={false}
         />
       </div>
       <div className="mt-3 space-y-3">

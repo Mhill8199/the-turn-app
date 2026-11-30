@@ -5,6 +5,7 @@ import {
   findPopularGolfBall,
   normalizeGolfBallFinish,
 } from '../data/popularGolfBalls';
+import { saveGamerBall } from '../utils/gamerBall';
 
 function Badge({ children, active = false }) {
   return (
@@ -37,6 +38,9 @@ export default function GolfBallPicker({
   onCustomModel,
   finish,
   onFinish,
+  onSave,
+  onClose,
+  persistGamerBall = true,
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
@@ -53,6 +57,53 @@ export default function GolfBallPicker({
     .filter((group) => group.balls.length > 0);
   const selected = model === CUSTOM_GOLF_BALL ? null : findPopularGolfBall(model);
   const savedOutsideList = model && model !== CUSTOM_GOLF_BALL && !selected;
+
+  const commit = (payload) => {
+    const label = payload?.name || payload?.model;
+    if (payload?.custom) onModelChange?.(CUSTOM_GOLF_BALL);
+    else if (label) onModelChange?.(label);
+    if (!persistGamerBall) return payload;
+    const saved = saveGamerBall(payload);
+    if (!saved) return null;
+    onSave?.(saved);
+    onClose?.();
+    return saved;
+  };
+
+  const commitCatalog = (ball) => commit({
+    id: ball.id,
+    brand: ball.brand,
+    model: ball.model,
+    name: ball.name,
+    finish: finishLabel,
+    category: ball.category,
+    compression: ball.compression,
+    feel: ball.feel,
+    cover: ball.category,
+    custom: false,
+  });
+
+  const commitCurrent = () => {
+    if (model === CUSTOM_GOLF_BALL) {
+      commit({
+        custom: true,
+        model: CUSTOM_GOLF_BALL,
+        name: CUSTOM_GOLF_BALL,
+        brand: customBrand,
+        customBrand,
+        customModel,
+        finish: finishLabel,
+      });
+      return;
+    }
+    if (selected) {
+      commitCatalog(selected);
+      return;
+    }
+    if (model) {
+      commit({ name: model, model, finish: finishLabel, custom: false });
+    }
+  };
 
   return (
     <div>
@@ -97,6 +148,18 @@ export default function GolfBallPicker({
           <BallBadges ball={selected} finish={finishLabel} selected />
         </div>
       ) : null}
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Ball finish">
+        {finishNames.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => onFinish(item)}
+            className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${finishLabel === item ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line text-ink'}`}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
       <div className="mt-2 max-h-80 space-y-3 overflow-y-auto">
         {groups.map((group) => (
           <div key={group.name}>
@@ -108,7 +171,7 @@ export default function GolfBallPicker({
                   <button
                     key={ball.name}
                     type="button"
-                    onClick={() => onModelChange(ball.name)}
+                    onClick={() => commitCatalog(ball)}
                     className={`min-h-[44px] w-full rounded-2xl border px-3 py-2 text-left text-ink active:scale-[0.98] ${active ? 'border-turn bg-canvas ring-1 ring-turn' : 'border-line bg-canvas'}`}
                   >
                     <span className="block text-sm font-semibold">{ball.name}</span>
@@ -124,7 +187,7 @@ export default function GolfBallPicker({
       {savedOutsideList ? (
         <button
           type="button"
-          onClick={() => onModelChange(model)}
+          onClick={() => commit({ name: model, model, finish: finishLabel, custom: false })}
           className="mt-2 min-h-[44px] w-full rounded-2xl border border-turn bg-turn px-3 text-left text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]"
         >
           {model}
@@ -144,18 +207,11 @@ export default function GolfBallPicker({
           <input value={customModel} onChange={(event) => onCustomModel(event.target.value)} placeholder="Model" aria-label="Custom ball model" className="min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
         </div>
       ) : null}
-      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Ball finish">
-        {finishNames.map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => onFinish(item)}
-            className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${finishLabel === item ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line text-ink'}`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
+      {persistGamerBall ? (
+        <button type="button" onClick={commitCurrent} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">
+          Save Golf Ball
+        </button>
+      ) : null}
     </div>
   );
 }

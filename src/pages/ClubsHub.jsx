@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lock, Minus, Pencil, Plus } from 'lucide-react';
 import PrepWardrobe from './PrepWardrobe';
-import StockBag, { GamerGolfBallCard } from './StockBag';
+import StockBag, { GamerGolfBallCard, GolfBallBadge } from './StockBag';
+import { GAMER_BALL_UPDATED_EVENT, loadGamerBall } from '../utils/gamerBall';
 import { useAuth } from '../context/AuthContext';
 import { BAG_EVENT, readPerformance, writeBag } from '../utils/clubBag';
 import { useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
@@ -117,10 +118,18 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [performance, setPerformance] = useState(() => readPerformance());
+  const [gamerBall, setGamerBall] = useState(() => loadGamerBall());
   useEffect(() => {
     const sync = () => setPerformance(readPerformance());
     window.addEventListener(BAG_EVENT, sync);
     return () => window.removeEventListener(BAG_EVENT, sync);
+  }, []);
+  useEffect(() => {
+    const sync = (event) => {
+      setGamerBall(loadGamerBall(event?.detail) || loadGamerBall());
+    };
+    window.addEventListener(GAMER_BALL_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(GAMER_BALL_UPDATED_EVENT, sync);
   }, []);
   const bag = Array.isArray(clubs) ? clubs : [];
   const ranked = useMemo(
@@ -168,6 +177,14 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-wider text-turn">Clubs</p>
         <h1 className="text-2xl font-bold tracking-tight">Bag</h1>
+        {gamerBall ? (
+          <div className="mt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Golf Ball</p>
+            <div className="mt-1">
+              <GolfBallBadge ball={gamerBall} />
+            </div>
+          </div>
+        ) : null}
       </div>
       <GamerGolfBallCard />
       <TabBar

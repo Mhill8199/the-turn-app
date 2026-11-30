@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
 import GolfBallPicker from '../components/GolfBallPicker';
 import { CUSTOM_GOLF_BALL, GOLF_BALL_CATEGORIES, GOLF_BALL_FINISHES, POPULAR_GOLF_BALLS, normalizeGolfBallFinish } from '../data/popularGolfBalls';
-import { GAMER_BALL_EVENT, normalizeGamerBall, readGamerBall, writeGamerBall } from '../utils/gamerBall';
+import { GAMER_BALL_UPDATED_EVENT, loadGamerBall, normalizeGamerBall, saveGamerBall } from '../utils/gamerBall';
 
 export const DEFAULT_CUSTOM_BAG = [
   { id: '1', club_type: 'Driver', loft: 10.5, bounce_grind: 'Std', carry_yards: 265, total_yards: 284, shot_shape: 'Straight', grip_model: 'Golf Pride MCC Plus4', rounds_on_grip: 14 },
@@ -27,72 +27,101 @@ function parseBounceDeg(bounceGrind = '') {
   return match ? Number(match[1]) : null;
 }
 
+export function GolfBallBadge({ ball }) {
+  if (!ball) return null;
+  const name = ball.custom
+    ? ([ball.customBrand, ball.customModel].filter(Boolean).join(' ') || ball.name || 'Custom')
+    : (ball.name || ball.model);
+  const cover = ball.cover || ball.category;
+  const details = [
+    ball.finish,
+    cover ? `Cover ${cover}` : '',
+    ball.compression != null && ball.compression !== '' ? `Compression ${ball.compression}` : '',
+  ].filter(Boolean);
+  return (
+    <div className="rounded-2xl border border-line bg-canvas px-3 py-2">
+      <p className="text-sm font-semibold text-ink">{name}</p>
+      {details.length ? <p className="mt-1 text-xs text-muted">{details.join(' · ')}</p> : null}
+    </div>
+  );
+}
+
+function applySavedBall(ball, setters) {
+  if (!ball) return;
+  setters.setBall(ball);
+  setters.setModel(ball.custom ? CUSTOM_GOLF_BALL : (ball.name || ball.model || POPULAR_GOLF_BALLS[0].name));
+  setters.setCustomBrand(ball.customBrand || '');
+  setters.setCustomModel(ball.customModel || '');
+  setters.setFinish(normalizeGolfBallFinish(ball.finish));
+}
+
 export function GamerGolfBallCard() {
-  const { user, profile, saveProfile } = useAuth();
-  const current = readGamerBall();
-  const [model, setModel] = useState(current?.custom ? CUSTOM_GOLF_BALL : (current?.model || POPULAR_GOLF_BALLS[0].name));
-  const [customBrand, setCustomBrand] = useState(current?.customBrand || '');
-  const [customModel, setCustomModel] = useState(current?.customModel || '');
-  const [finish, setFinish] = useState(normalizeGolfBallFinish(current?.finish));
+  const { profile } = useAuth();
+  const initial = loadGamerBall();
+  const [ball, setBall] = useState(initial);
+  const [open, setOpen] = useState(!initial);
+  const [model, setModel] = useState(initial?.custom ? CUSTOM_GOLF_BALL : (initial?.name || initial?.model || POPULAR_GOLF_BALLS[0].name));
+  const [customBrand, setCustomBrand] = useState(initial?.customBrand || '');
+  const [customModel, setCustomModel] = useState(initial?.customModel || '');
+  const [finish, setFinish] = useState(normalizeGolfBallFinish(initial?.finish));
   const [notice, setNotice] = useState('');
+  const setters = { setBall, setModel, setCustomBrand, setCustomModel, setFinish };
 
   useEffect(() => {
-    const sync = () => {
-      const ball = readGamerBall();
-      if (!ball) return;
-      setModel(ball.custom ? CUSTOM_GOLF_BALL : ball.model);
-      setCustomBrand(ball.customBrand || '');
-      setCustomModel(ball.customModel || '');
-      setFinish(normalizeGolfBallFinish(ball.finish));
+    const sync = (event) => {
+      const next = loadGamerBall(event?.detail) || loadGamerBall();
+      if (!next) return;
+      applySavedBall(next, setters);
     };
-    window.addEventListener(GAMER_BALL_EVENT, sync);
-    return () => window.removeEventListener(GAMER_BALL_EVENT, sync);
+    window.addEventListener(GAMER_BALL_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(GAMER_BALL_UPDATED_EVENT, sync);
   }, []);
 
   useEffect(() => {
-    if (readGamerBall()) return;
+    if (loadGamerBall()) return;
     const remote = normalizeGamerBall(profile?.gamer_ball);
     if (!remote) return;
-    writeGamerBall(remote);
+    const saved = saveGamerBall(remote);
+    if (saved) applySavedBall(saved, setters);
   }, [profile]);
 
-  const save = async () => {
-    const ball = await writeGamerBall({
-      model,
-      custom: model === CUSTOM_GOLF_BALL,
-      customBrand,
-      customModel,
-      finish: normalizeGolfBallFinish(finish),
-    }, user?.id);
-    if (ball && user?.id && typeof saveProfile === 'function') {
-      try {
-        await saveProfile({ gamer_ball: ball });
-      } catch {
-        // Local storage already has the ball. A failed profile write does not clear the bag.
-      }
-    }
-    setNotice(ball ? 'Golf ball saved.' : 'Choose a ball model.');
+  const remember = (selected) => {
+    const next = loadGamerBall(selected) || selected;
+    if (!next) return;
+    applySavedBall(next, setters);
+    setNotice('Golf ball saved.');
+    setOpen(false);
   };
 
   return (
     <section className="rounded-3xl border border-line bg-card p-4">
       <h2 className="text-sm font-semibold text-ink">Golf Ball</h2>
       <div className="mt-3">
-        <GolfBallPicker
-          balls={POPULAR_GOLF_BALLS}
-          categories={GOLF_BALL_CATEGORIES}
-          finishes={GOLF_BALL_FINISHES}
-          model={model}
-          onModelChange={setModel}
-          customBrand={customBrand}
-          onCustomBrand={setCustomBrand}
-          customModel={customModel}
-          onCustomModel={setCustomModel}
-          finish={finish}
-          onFinish={setFinish}
-        />
+        <GolfBallBadge ball={ball} />
       </div>
-      <button type="button" onClick={save} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">Save Golf Ball</button>
+      {open ? (
+        <div className="mt-3">
+          <GolfBallPicker
+            balls={POPULAR_GOLF_BALLS}
+            categories={GOLF_BALL_CATEGORIES}
+            finishes={GOLF_BALL_FINISHES}
+            model={model}
+            onModelChange={setModel}
+            customBrand={customBrand}
+            onCustomBrand={setCustomBrand}
+            customModel={customModel}
+            onCustomModel={setCustomModel}
+            finish={finish}
+            onFinish={setFinish}
+            onSave={remember}
+            onClose={() => setOpen(false)}
+          />
+        </div>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} className="mt-3 min-h-[44px] w-full rounded-full border border-line text-sm font-semibold text-ink active:scale-[0.98]">
+          Select Golf Ball
+        </button>
+      )}
       {notice ? <p className="mt-2 text-sm text-muted">{notice}</p> : null}
     </section>
   );
@@ -101,6 +130,7 @@ export function GamerGolfBallCard() {
 export default function StockBag({ clubs, setClubs }) {
   const { user } = useAuth();
   const { formatDistance, tabularNumsClass } = useUnits();
+  const [activeBall, setActiveBall] = useState(() => loadGamerBall());
   const [newClubName, setNewClubName] = useState('');
   const [newCarry, setNewCarry] = useState(122);
   const [newTotal, setNewTotal] = useState(125);
@@ -110,6 +140,14 @@ export default function StockBag({ clubs, setClubs }) {
   useEffect(() => {
     localStorage.setItem('the-turn-bag', JSON.stringify(clubs));
   }, [clubs]);
+
+  useEffect(() => {
+    const sync = (event) => {
+      setActiveBall(loadGamerBall(event?.detail) || loadGamerBall());
+    };
+    window.addEventListener(GAMER_BALL_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(GAMER_BALL_UPDATED_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -232,6 +270,14 @@ export default function StockBag({ clubs, setClubs }) {
 
   return (
     <div className="space-y-4 pb-24">
+      {activeBall ? (
+        <div className="rounded-3xl border p-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+          <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Golf Ball</p>
+          <div className="mt-2">
+            <GolfBallBadge ball={activeBall} />
+          </div>
+        </div>
+      ) : null}
       <div className="rounded-3xl p-4 border flex items-center justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
         <div>
           <span className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
