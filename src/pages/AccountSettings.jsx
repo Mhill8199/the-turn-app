@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import DeleteAccountSection from '../components/DeleteAccountSection';
+import { indexLabel } from '../components/VerificationBadge';
 import { LanguageSelector, useLanguage } from '../i18n/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -8,6 +9,53 @@ import { FOURS_DIVISIONS, normalizeDivision } from '../utils/matchmaking';
 import { useUnits } from '../utils/distanceUnits';
 import { hasProAccess } from '../utils/entitlements';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
+
+const EM = '\u2014';
+
+function flagText(value) {
+  if (value == null) return '';
+  return String(value).trim();
+}
+
+function gpsVerifiedFromProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  const tier = flagText(profile.verification_tier || profile.verify_tier || profile.verification || profile.badge).toLowerCase();
+  return profile.gps_verified === true
+    || profile.turn_gps_verified === true
+    || Boolean(flagText(profile.gps_verified_at))
+    || tier.includes('gps');
+}
+
+function tourProFromProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  return profile.is_tour_pro === true
+    || profile.is_pro === true
+    || profile.subscription_tier === 'tour_pro'
+    || profile.tier === 'tour_pro';
+}
+
+function countLoggedRounds() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem('the-turn-scores-v2');
+    if (!raw) return 0;
+    const scores = JSON.parse(raw);
+    if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return null;
+    let count = 0;
+    for (const holeMap of Object.values(scores)) {
+      if (!holeMap || typeof holeMap !== 'object' || Array.isArray(holeMap)) continue;
+      const logged = Object.values(holeMap).some((entry) => {
+        if (typeof entry === 'number') return Number.isFinite(entry);
+        const strokes = Number(entry?.strokes);
+        return Number.isFinite(strokes);
+      });
+      if (logged) count += 1;
+    }
+    return count;
+  } catch {
+    return null;
+  }
+}
 
 const GENDERS = [
   { id: 'male', label: 'Male' },
@@ -217,6 +265,10 @@ export default function AccountSettings({
   const homeLabel = homeCourseLabel(home);
   const divisions = divisionOptions();
   const daylightOn = mode === 'light';
+  const gpsVerified = gpsVerifiedFromProfile(safeProfile);
+  const tourProStatus = tourProFromProfile(safeProfile);
+  const roundsPlayed = countLoggedRounds();
+  const indexText = indexLabel(safeProfile);
 
   return (
     <div className="min-h-full space-y-4 bg-[#0B0D0C] pb-4 text-white">
@@ -227,6 +279,65 @@ export default function AccountSettings({
       >
         ← Player
       </button>
+      <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+        <h2 className="text-sm font-semibold text-white">Golfer Status & Overview</h2>
+        {(gpsVerified || tourProStatus) ? (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {gpsVerified ? (
+              <span className="inline-flex min-h-[28px] items-center rounded-full border border-[#10B981] bg-[#10B981]/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+                Turn GPS Verified
+              </span>
+            ) : null}
+            {tourProStatus ? (
+              <span className="inline-flex min-h-[28px] items-center rounded-full border border-[#D4AF37] bg-[#D4AF37]/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
+                Tour Pro
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
+          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Index</p>
+            <p className="mt-1 text-lg font-semibold text-white">{indexText || EM}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/50">
+              Goal
+              <input
+                inputMode="decimal"
+                value={targetHandicap}
+                onChange={(event) => setTargetHandicap(event.target.value)}
+                placeholder="Not set"
+                aria-label="Target handicap goal"
+                className="mt-1 w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm tabular-nums text-white outline-none focus:border-[#10B981]"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={saveGoal}
+              className="mt-2 min-h-[44px] w-full rounded-full bg-[#10B981] text-xs font-semibold text-[#0B0D0C] disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save goal'}
+            </button>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Rounds Played</p>
+            <p className="mt-1 text-lg font-semibold text-white">{roundsPlayed == null ? EM : roundsPlayed}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Home Course</p>
+            <p className="mt-1 text-sm font-semibold text-white">{homeLabel}</p>
+            <button
+              type="button"
+              onClick={() => onOpenCourses?.()}
+              className="mt-2 min-h-[44px] w-full rounded-full border border-[#10B981] text-xs font-semibold text-[#10B981]"
+            >
+              Change on Courses
+            </button>
+          </div>
+        </div>
+      </section>
       <div className="rounded-3xl border border-white/10 bg-[#131715] p-4">
         <h1 className="text-lg font-bold">Settings</h1>
         <p className="mt-1 text-sm text-white/70">{email}</p>

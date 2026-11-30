@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Play, Settings, Trophy, X } from 'lucide-react';
-import CourseSearchField from '../components/CourseSearchField';
+import { ChevronDown, Play, Settings, Trophy } from 'lucide-react';
 import RoundSetupModal from '../components/RoundSetupModal';
 import UpcomingRoundCard from '../components/UpcomingRoundCard';
-import { GolfGoalFields } from '../components/OnboardingModal';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
-import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
-import { useHomeCourse } from '../utils/homeCourse';
 import { UPCOMING_EVENT, readUpcomingRound } from '../utils/upcomingRound';
-import { clampTargetHandicap, formatHandicapGoal } from '../utils/userProfile';
+import { formatHandicapGoal } from '../utils/userProfile';
 import { hasProAccess } from '../utils/entitlements';
 
 const EM = '\u2014';
@@ -292,25 +288,13 @@ function formatTeeClock(stamp) {
   return new Date(stamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse, onOpenPaywall, onStartRound }) {
-  const { user, profile, saveProfile } = useAuth();
-  const homeCourse = useHomeCourse();
+export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse: _onPlayCourse, onOpenPaywall, onStartRound }) {
+  const { user, profile } = useAuth();
   const [upcomingRound, setUpcomingRound] = useState(() => readUpcomingRound());
   const [lobbies, setLobbies] = useState([]);
   const [now, setNow] = useState(() => Date.now());
   const [setupOpen, setSetupOpen] = useState(false);
-  const [homeOpen, setHomeOpen] = useState(false);
-  const [homeToast, setHomeToast] = useState('');
   const [roundsOpen, setRoundsOpen] = useState(false);
-  const [goalOpen, setGoalOpen] = useState(false);
-  const [goalDraft, setGoalDraft] = useState(null);
-  const [liveTarget, setLiveTarget] = useState(undefined);
-  const [goalSaving, setGoalSaving] = useState(false);
-  useEffect(() => {
-    if (!homeToast) return undefined;
-    const timer = setTimeout(() => setHomeToast(''), 2400);
-    return () => clearTimeout(timer);
-  }, [homeToast]);
   useEffect(() => {
     const sync = () => setUpcomingRound(readUpcomingRound());
     window.addEventListener(UPCOMING_EVENT, sync);
@@ -369,15 +353,12 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
     ? fullRounds.reduce((sum, round) => sum + round.strokes, 0) / fullRounds.length
     : null;
   const savedTarget = finite(profile?.target_handicap);
-  const target = liveTarget !== undefined ? liveTarget : savedTarget;
+  const target = savedTarget;
   const goalLabel = target == null ? '' : formatHandicapGoal(target);
-  const goalPill = target == null ? 'Set Goal' : `Goal ${goalLabel}`;
   const buckets = scoringBuckets(rounds);
   const bucketTotal = buckets.eagle + buckets.birdie + buckets.par + buckets.bogey + buckets.double;
   const mental = mentalRates(rounds);
-  const badge = resolveVerification(profile);
   const proAccess = hasProAccess(profile);
-  const tourPro = proAccess;
   const trend = profileNumber(profile, ['scoring_trend', 'trend_delta', 'average_delta']);
   const focusFromProfile = mapFocus(profile?.focus_area || profile?.focus || profile?.designated_focus);
   const firValues = rounds.map((round) => round.firPct).filter((value) => value != null);
@@ -423,67 +404,14 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
     return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1);
   };
 
-  const openGoal = () => {
-    setGoalDraft(target == null ? null : clampTargetHandicap(target));
-    setGoalOpen(true);
-  };
-
-  const saveGoal = async () => {
-    const next = goalDraft == null ? null : clampTargetHandicap(goalDraft);
-    setLiveTarget(next);
-    setGoalSaving(true);
-    try {
-      await saveProfile?.({
-        onboarding_completed: true,
-        target_handicap: next,
-        current_handicap: profile?.current_handicap ?? null,
-      });
-      setGoalOpen(false);
-    } finally {
-      setGoalSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-3 pb-4 text-white">
       <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold tracking-tight">{displayNameOf(user, profile)}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <VerificationBadge label={badge} />
-            {tourPro ? (
-              <span className="inline-flex min-h-[28px] items-center rounded-full border border-[#D4AF37] bg-[#D4AF37]/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
-                Tour Pro
-              </span>
-            ) : null}
-            <span className="num-display inline-flex min-h-[28px] items-center rounded-full border border-white/10 bg-[#131715] px-2 text-[10px] uppercase tracking-wider text-white/80">
-              Index {indexLabel(profile)}
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setHomeOpen(true)}
-              className="num-display inline-flex min-h-[44px] items-center rounded-full border border-[#D4AF37] bg-[#131715] px-3 text-xs text-[#D4AF37] active:scale-[0.98]"
-            >
-              {homeCourse?.name || 'Set Home Course'}
-            </button>
-            <button
-              type="button"
-              onClick={openGoal}
-              className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs tabular-nums active:scale-[0.98]"
-            >
-              {goalPill}
-            </button>
-            <span className="num-display inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-[#131715] px-3 text-xs">
-              Rounds {rounds.length}
-            </span>
-          </div>
-        </div>
+        <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight">{displayNameOf(user, profile)}</h1>
         <button
           type="button"
           onClick={() => onOpenAccount?.('account')}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10 bg-[#131715] active:scale-[0.98]"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#131715] active:scale-[0.98]"
           aria-label="Settings"
         >
           <Settings size={18} />
@@ -695,73 +623,6 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
       <footer className="pt-1">
         <VeteranOwnedBadge />
       </footer>
-      {homeToast ? (
-        <div className="fixed bottom-24 left-1/2 z-50 w-[min(24rem,calc(100%-2rem))] -translate-x-1/2 rounded-full border border-[#D4AF37] bg-[#131715] px-4 py-3 text-center text-sm text-[#D4AF37]" role="status">
-          {homeToast}
-        </div>
-      ) : null}
-      {goalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={() => setGoalOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Target handicap"
-            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#131715] p-4 text-white"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Target Handicap</h2>
-              <button type="button" onClick={() => setGoalOpen(false)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center" aria-label="Close target handicap">
-                <X size={18} />
-              </button>
-            </div>
-            <GolfGoalFields
-              showCurrent={false}
-              currentHandicap={profile?.current_handicap ?? null}
-              targetHandicap={goalDraft}
-              onTargetHandicap={setGoalDraft}
-            />
-            <button
-              type="button"
-              onClick={saveGoal}
-              disabled={goalSaving}
-              className="mt-4 min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] disabled:opacity-50"
-            >
-              {goalSaving ? 'Saving goal…' : 'Save goal'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {homeOpen ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={() => setHomeOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Choose Home Course"
-            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#131715] p-4 text-white"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Choose Home Course</h2>
-              <button type="button" onClick={() => setHomeOpen(false)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center" aria-label="Close home course">
-                <X size={18} />
-              </button>
-            </div>
-            <CourseSearchField
-              mode="select-home"
-              placeholder="Select a Golf Course..."
-              onHomeSaved={(course) => {
-                setHomeToast(`${course?.name || 'Home course'} saved`);
-                setHomeOpen(false);
-              }}
-              onPlay={(course) => {
-                setHomeOpen(false);
-                onPlayCourse?.(course);
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
       <RoundSetupModal
         open={setupOpen}
         initialCourse={imminent?.course || null}

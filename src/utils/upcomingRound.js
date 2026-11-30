@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { resolveVaultImage } from './localPhotoVault';
+import { loadPersistedClosetItems } from './wardrobeCloset';
 
 export const UPCOMING_KEY = 'the-turn-upcoming-round';
 export const LOCKED_FIT_KEY = 'the-turn-locked-fit';
@@ -76,33 +76,7 @@ export async function saveLockedFit({ userId, lockedFit, courseId, teeDate }) {
 }
 
 export async function loadWardrobeCloset(userId) {
-  if (!userId) return [];
-  try {
-    const { data, error } = await supabase
-      .from('wardrobe_items')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
-    if (error || !Array.isArray(data)) return [];
-    return Promise.all(data.map(async (row) => {
-      const daysAgo = row.last_worn_at
-        ? Math.floor((Date.now() - new Date(row.last_worn_at).getTime()) / (1000 * 60 * 60 * 24))
-        : 99;
-      return {
-        id: row.id,
-        category: row.category,
-        brand: row.brand || 'Custom',
-        name: row.name,
-        hex: row.primary_color_hex,
-        vibe: row.vibe_tag || 'classic',
-        weather: row.weather_tag || 'all',
-        lastWornDays: daysAgo,
-        imageUrl: await resolveVaultImage(row.image_url),
-      };
-    }));
-  } catch {
-    return [];
-  }
+  return loadPersistedClosetItems(userId);
 }
 
 /** Used only when the tee-window forecast cannot be loaded. Quick-Shed is internal mode "easy". */

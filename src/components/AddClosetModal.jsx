@@ -133,7 +133,7 @@ async function storeClosetPhoto({ blob, dataUrl, userId }) {
   };
 }
 
-function savedPiece(row, imageUrl) {
+function savedPiece(row, imageUrl, photoRef = null) {
   return {
     id: row.id,
     category: row.category,
@@ -144,6 +144,7 @@ function savedPiece(row, imageUrl) {
     weather: row.weather,
     lastWornDays: 99,
     imageUrl,
+    photoRef,
   };
 }
 
@@ -254,12 +255,12 @@ export default function AddClosetModal({ userId, currentCount, onClose, onSaved,
           hex: data.primary_color_hex,
           vibe: data.vibe_tag,
           weather: data.weather_tag,
-        }, displayUrl || data.image_url));
+        }, displayUrl || data.image_url, persistUrl || data.image_url));
       } else {
         onSaved(savedPiece({
           id: crypto.randomUUID(),
           ...piece,
-        }, displayUrl));
+        }, displayUrl, persistUrl));
       }
 
       if (photoNotice) onNotice?.(photoNotice);

@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useRef } from 'react';
 import RoundWarmupModal from '../components/RoundWarmupModal';
-import { Sparkles, Sliders, Image, Palette, Lock, RefreshCw, Check, Plus, Luggage } from 'lucide-react';
+import { Sparkles, Sliders, Image, Palette, Lock, RefreshCw, Check, Plus, Luggage, Trash2 } from 'lucide-react';
 import AddClosetModal from '../components/AddClosetModal';
 import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import WardrobeFlatLay from '../components/WardrobeFlatLay';
@@ -9,8 +9,67 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { hasProAccess } from '../utils/entitlements';
 import { fitPieces, randomizeFit } from '../utils/fitRandomizer';
-import { resolveVaultImage } from '../utils/localPhotoVault';
-import { readUpcomingRound, saveLockedFit, saveUpcomingRound } from '../utils/upcomingRound';
+import {
+  LOCKED_FIT_KEY,
+  UPCOMING_EVENT,
+  UPCOMING_KEY,
+  readLockedFit,
+  readUpcomingRound,
+  saveLockedFit,
+  saveUpcomingRound,
+} from '../utils/upcomingRound';
+import {
+  deleteClosetItemMedia,
+  deleteClosetItemRow,
+  loadClosetState,
+  saveClosetSnapshot,
+  withoutClosetPiece,
+} from '../utils/wardrobeCloset';
+
+function clearPieceFromSavedFits(itemId) {
+  const errors = [];
+  const patch = {};
+  if (!itemId || typeof localStorage === 'undefined') return { patch, errors };
+
+  try {
+    const locked = readLockedFit();
+    if (locked?.lockedFit) {
+      const stripped = withoutClosetPiece(locked.lockedFit, itemId);
+      if (stripped.changed) {
+        const next = { ...locked, lockedFit: stripped.fit };
+        localStorage.setItem(LOCKED_FIT_KEY, JSON.stringify(next));
+        patch.locked_fit = stripped.fit;
+      }
+    }
+  } catch (err) {
+    errors.push(err?.message || 'Could not update the locked fit on this device.');
+  }
+
+  try {
+    const round = readUpcomingRound();
+    if (round?.fit) {
+      const stripped = withoutClosetPiece(round.fit, itemId);
+      if (stripped.changed) {
+        const next = { ...round, fit: stripped.fit, locked: false };
+        localStorage.setItem(UPCOMING_KEY, JSON.stringify(next));
+        patch.upcoming_round = next;
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(UPCOMING_EVENT));
+      }
+    }
+  } catch (err) {
+    errors.push(err?.message || 'Could not update the outfit preview on this device.');
+  }
+
+  return { patch, errors };
+}
+
+const CLOSET_SECTIONS = [
+  { id: 'top', label: 'Tops' },
+  { id: 'layer', label: 'Layers' },
+  { id: 'bottom', label: 'Bottoms' },
+  { id: 'shoes', label: 'Footwear' },
+  { id: 'hat', label: 'Headwear' },
+];
 
 const INITIAL_CLOSET = [
   { id: '1', category: 'top', brand: 'TravisMathew', name: 'White Performance Polo', hex: '#F4F4F2', vibe: 'classic', weather: 'warm', lastWornDays: 1, imageUrl: null },
@@ -51,9 +110,14 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   const [fit, setFit] = useState(() => randomizeFit({ closet: INITIAL_CLOSET, mode: 'easy' }));
   const closetKey = closet.map((item) => item.id).join('|');
   const seenFitKey = useRef(`${closetKey}|easy`);
+  const heldFit = useRef(null);
+  const closetRev = useRef(0);
+  const closetRef = useRef(closet);
+  const saveRev = useRef(0);
+  closetRef.current = closet;
 
   useEffect(() => {
-    if (!closetNotice) return undefined;
+    if (!closetNotice || /could not|unable|failed/i.test(closetNotice)) return undefined;
     const timer = setTimeout(() => setClosetNotice(''), 4500);
     return () => clearTimeout(timer);
   }, [closetNotice]);
@@ -62,45 +126,32 @@ export default function PrepWardrobe({ onOpenPaywall }) {
     const nextKey = `${closetKey}|${mode}`;
     if (seenFitKey.current === nextKey) return;
     seenFitKey.current = nextKey;
+    if (heldFit.current) {
+      setFit(heldFit.current);
+      heldFit.current = null;
+      setLockedIn(false);
+      return;
+    }
     setFit(randomizeFit({ closet, mode, previous: null }));
     setLockedIn(false);
   }, [closet, closetKey, mode]);
 
   useEffect(() => {
-    if (!user?.id) return undefined;
+    const revAtStart = closetRev.current;
     let cancelled = false;
-    supabase
-      .from('wardrobe_items')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .then(async ({ data, error }) => {
-        if (cancelled) return;
-        if (error) {
-          setClosetNotice(error.message || 'Could not load your closet.');
+    loadClosetState(user?.id)
+      .then((result) => {
+        if (cancelled || closetRev.current !== revAtStart) return;
+        if (result.error) {
+          setClosetNotice(result.error);
           return;
         }
-        if (!data || data.length === 0) return;
-        const items = await Promise.all(data.map(async (row) => {
-          const daysAgo = row.last_worn_at
-            ? Math.floor((Date.now() - new Date(row.last_worn_at).getTime()) / (1000 * 60 * 60 * 24))
-            : 99;
-          return {
-            id: row.id,
-            category: row.category,
-            brand: row.brand || 'Custom',
-            name: row.name,
-            hex: row.primary_color_hex,
-            vibe: row.vibe_tag || 'classic',
-            weather: row.weather_tag || 'all',
-            lastWornDays: daysAgo,
-            imageUrl: await resolveVaultImage(row.image_url),
-          };
-        }));
-        if (!cancelled) setCloset(items);
+        if (result.items) setCloset(result.items);
       })
       .catch((err) => {
-        if (!cancelled) setClosetNotice(err?.message || 'Could not load your closet.');
+        if (!cancelled && closetRev.current === revAtStart) {
+          setClosetNotice(err?.message || 'Could not load your closet.');
+        }
       });
     return () => {
       cancelled = true;
@@ -162,9 +213,84 @@ export default function PrepWardrobe({ onOpenPaywall }) {
     }
   };
 
+  const commitCloset = async (next, { purge = null, remoteFailure = '' } = {}) => {
+    const rev = saveRev.current + 1;
+    saveRev.current = rev;
+    const cleared = purge ? clearPieceFromSavedFits(purge.id) : { patch: {}, errors: [] };
+    const mediaErrors = purge ? await deleteClosetItemMedia(purge) : [];
+    const rowError = purge ? await deleteClosetItemRow(user?.id, purge.id) : null;
+    const messages = [...cleared.errors, ...mediaErrors];
+    if (rowError) {
+      messages.push(rowError.message || 'Removed from your closet on this device. The cloud copy could not be deleted.');
+    }
+    if (saveRev.current !== rev) {
+      if (messages.length) setClosetNotice(messages.join(' '));
+      return;
+    }
+    const saved = await saveClosetSnapshot(user?.id, next, cleared.patch);
+    if (saveRev.current !== rev) {
+      if (messages.length) setClosetNotice(messages.join(' '));
+      return;
+    }
+    if (saved.localError) messages.push(saved.localError);
+    if (saved.remoteError && remoteFailure) {
+      const detail = saved.remoteError.message ? ` ${saved.remoteError.message}` : '';
+      messages.push(`${remoteFailure}${detail}`);
+    }
+    if (messages.length) setClosetNotice(messages.join(' '));
+  };
+
+  const handleDeleteItem = (item) => {
+    closetRev.current += 1;
+    const stripped = withoutClosetPiece(heldFit.current || fit, item.id);
+    if (heldFit.current || stripped.changed) heldFit.current = stripped.fit;
+    const next = closetRef.current.filter((entry) => entry.id !== item.id);
+    closetRef.current = next;
+    setCloset(next);
+    void commitCloset(next, {
+      purge: item,
+      remoteFailure: 'Removed from your closet on this device. The cloud copy could not be saved.',
+    });
+  };
+
+  const handleRestoreDefaults = () => {
+    closetRev.current += 1;
+    const starterIds = new Set(INITIAL_CLOSET.map((item) => item.id));
+    const custom = closetRef.current.filter((item) => !starterIds.has(item.id));
+    const next = [...INITIAL_CLOSET.map((item) => ({ ...item })), ...custom];
+    closetRef.current = next;
+    setCloset(next);
+    void commitCloset(next, {
+      remoteFailure: 'Starter pieces are back on this device. The closet could not be saved to your profile.',
+    });
+  };
+
+  const handleAddedPiece = (newItem) => {
+    closetRev.current += 1;
+    const next = [newItem, ...closetRef.current.filter((entry) => entry.id !== newItem.id)];
+    closetRef.current = next;
+    setCloset(next);
+    void commitCloset(next, {
+      remoteFailure: 'Saved on this device. The closet could not be saved to your profile.',
+    });
+  };
+
   const tripTops = closet.filter((i) => i.category === 'top').slice(0, 3);
   const tripBottoms = closet.filter((i) => i.category === 'bottom').slice(0, 2);
   const tripShoes = closet.filter((i) => i.category === 'shoes').slice(0, 2);
+  const knownCategories = new Set(CLOSET_SECTIONS.map((section) => section.id));
+  const extraCategories = [...new Set(closet.map((item) => item.category).filter((category) => category && !knownCategories.has(category)))];
+  const closetSections = [
+    ...CLOSET_SECTIONS.map((section) => ({
+      ...section,
+      items: closet.filter((item) => item.category === section.id),
+    })),
+    ...extraCategories.map((category) => ({
+      id: category,
+      label: category === 'belt' ? 'Belts' : category,
+      items: closet.filter((item) => item.category === category),
+    })),
+  ].filter((section) => section.items.length);
 
   return (
     <div className="space-y-4 pb-[max(6rem,env(safe-area-inset-bottom))]">
@@ -416,6 +542,62 @@ export default function PrepWardrobe({ onOpenPaywall }) {
         </div>
       </div>
 
+      <section
+        className="space-y-4 rounded-3xl border p-4"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        aria-label="My Closet"
+      >
+        <h3 className="text-base font-semibold">My Closet</h3>
+        {closet.length === 0 ? (
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            Your closet is empty. Add a piece, or restore the starter closet.
+          </p>
+        ) : closetSections.map((section) => (
+          <div key={section.id} className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+              {section.label}
+            </h4>
+            {section.items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-xl border p-3"
+                style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  {visualMode === 'pics' && item.imageUrl ? (
+                    <img src={item.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg border object-cover" style={{ borderColor: 'var(--border-subtle)' }} />
+                  ) : (
+                    <div
+                      className="h-9 w-9 shrink-0 rounded-lg border"
+                      style={{ backgroundColor: item.hex || '#1B2A4A', borderColor: 'var(--border-subtle)' }}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>{item.brand}</div>
+                    <div className="truncate text-sm font-medium">{item.name}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Delete item"
+                  onClick={() => handleDeleteItem(item)}
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-slate-500/40 bg-slate-500/10 text-rose-300 active:scale-[0.98]"
+                >
+                  <Trash2 size={18} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={handleRestoreDefaults}
+          className="min-h-[44px] px-1 text-left text-sm font-medium text-slate-400 underline decoration-slate-500 underline-offset-4 active:scale-[0.98]"
+        >
+          Restore Default Closet
+        </button>
+      </section>
+
       {mode === 'hard' && proAccess && (
         <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-gold)' }}>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
@@ -447,7 +629,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           isPro={proAccess}
           currentCount={closet.length}
           onClose={() => setAddModalOpen(false)}
-          onSaved={(newItem) => setCloset((prev) => [newItem, ...prev])}
+          onSaved={handleAddedPiece}
           onNotice={(message) => setClosetNotice(message)}
           onTriggerPaywall={(feat) => { setAddModalOpen(false); onOpenPaywall(feat); }}
         />
