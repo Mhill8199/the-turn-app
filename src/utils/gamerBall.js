@@ -1,26 +1,19 @@
 import { supabase } from '../lib/supabase';
+import {
+  CUSTOM_GOLF_BALL,
+  GOLF_BALL_FINISHES,
+  POPULAR_GOLF_BALLS,
+  findPopularGolfBall,
+  normalizeGolfBallFinish,
+} from '../data/popularGolfBalls';
 
 export const GAMER_BALL_KEY = 'the-turn-gamer-ball';
 export const GAMER_BALL_EVENT = 'the-turn-gamer-ball';
 export const BAG_CONFIG_KEY = 'the-turn-bag-config';
 
-export const GAMER_BALL_MODELS = [
-  'Titleist Pro V1',
-  'Titleist Pro V1x',
-  'Titleist AVX',
-  'Callaway Chrome Tour',
-  'Callaway Supersoft',
-  'TaylorMade TP5',
-  'TaylorMade TP5x',
-  'TaylorMade Tour Response',
-  'Bridgestone Tour B X',
-  'Bridgestone Tour B RX',
-  'Srixon Z-Star',
-  'Vice Pro',
-];
-
-export const GAMER_BALL_FINISHES = ['White', 'High-Vis Yellow', 'Matte / Divide'];
-export const CUSTOM_BALL = 'Custom';
+export const CUSTOM_BALL = CUSTOM_GOLF_BALL;
+export const GAMER_BALL_MODELS = POPULAR_GOLF_BALLS.map((ball) => ball.name);
+export const GAMER_BALL_FINISHES = GOLF_BALL_FINISHES;
 
 function readJson(key, fallback) {
   try {
@@ -32,20 +25,52 @@ function readJson(key, fallback) {
   }
 }
 
+function catalogFields(model) {
+  const catalog = findPopularGolfBall(model);
+  if (!catalog) return { category: '', feel: '', compression: null };
+  return { category: catalog.category, feel: catalog.feel, compression: catalog.compression };
+}
+
 export function normalizeGamerBall(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const finish = GAMER_BALL_FINISHES.includes(raw.finish) ? raw.finish : 'White';
+  const finish = normalizeGolfBallFinish(raw.finish);
   const model = String(raw.model || '').trim();
   const customBrand = String(raw.customBrand || raw.brand || '').trim();
   const customModel = String(raw.customModel || '').trim();
-  const custom = raw.custom === true || model === CUSTOM_BALL || (!GAMER_BALL_MODELS.includes(model) && (customBrand || customModel));
-  if (!custom && !GAMER_BALL_MODELS.includes(model)) return null;
+  const known = Boolean(findPopularGolfBall(model));
+  const custom = raw.custom === true || model === CUSTOM_BALL || (!known && Boolean(customBrand || customModel));
+  if (custom) {
+    return {
+      model: CUSTOM_BALL,
+      customBrand,
+      customModel,
+      finish,
+      custom: true,
+      category: '',
+      feel: '',
+      compression: null,
+    };
+  }
+  if (known) {
+    return {
+      model: findPopularGolfBall(model).name,
+      customBrand: '',
+      customModel: '',
+      finish,
+      custom: false,
+      ...catalogFields(model),
+    };
+  }
+  if (!model) return null;
   return {
-    model: custom ? CUSTOM_BALL : model,
-    customBrand: custom ? customBrand : '',
-    customModel: custom ? customModel : '',
+    model,
+    customBrand: '',
+    customModel: '',
     finish,
-    custom,
+    custom: false,
+    category: '',
+    feel: '',
+    compression: null,
   };
 }
 
@@ -66,15 +91,19 @@ export function readGamerBall() {
   return normalizeGamerBall(config?.gamer_ball || config?.gamerBall || null);
 }
 
+function writeLocalGamerBall(clean) {
+  localStorage.setItem(GAMER_BALL_KEY, JSON.stringify(clean));
+  const config = readJson(BAG_CONFIG_KEY, {});
+  const nextConfig = config && typeof config === 'object' && !Array.isArray(config) ? { ...config } : {};
+  nextConfig.gamer_ball = clean;
+  localStorage.setItem(BAG_CONFIG_KEY, JSON.stringify(nextConfig));
+}
+
 export async function writeGamerBall(ball, userId) {
   const clean = normalizeGamerBall(ball);
   if (!clean) return null;
   try {
-    localStorage.setItem(GAMER_BALL_KEY, JSON.stringify(clean));
-    const config = readJson(BAG_CONFIG_KEY, {});
-    const nextConfig = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
-    nextConfig.gamer_ball = clean;
-    localStorage.setItem(BAG_CONFIG_KEY, JSON.stringify(nextConfig));
+    writeLocalGamerBall(clean);
   } catch {
     // The in-memory selection still attaches to the next round.
   }
@@ -83,9 +112,10 @@ export async function writeGamerBall(ball, userId) {
   }
   if (userId) {
     try {
-      await supabase.from('profiles').update({ gamer_ball: clean }).eq('id', userId);
+      const { error } = await supabase.from('profiles').update({ gamer_ball: clean }).eq('id', userId);
+      if (error) return clean;
     } catch {
-      // Local storage and the bag config still hold the ball.
+      // A failed remote write leaves the local bag and ball selection in place.
     }
   }
   return clean;

@@ -10,6 +10,7 @@
 import { supabase } from '../lib/supabase';
 import { searchCoursesByName } from './globalCourseCatalog';
 import { readStoredGeometry, rememberHydratedGeometry } from './courseGeometries';
+import { YARDS_TO_METERS } from './distanceUnits.jsx';
 
 function abortError() {
   const error = new Error('Aborted');
@@ -260,6 +261,10 @@ function withCenters(record, normalized) {
       ...hole,
       teeCenter: asPair(source?.teeCenter) || asPair(hole.teeCenter) || pairFromPoint(hole.tee),
       greenCenter: asPair(source?.greenCenter) || asPair(hole.greenCenter) || pairFromPoint(hole.green),
+      frontYards: finite(source?.frontYards) ?? finite(hole.frontYards),
+      centerYards: finite(source?.centerYards) ?? finite(hole.centerYards),
+      backYards: finite(source?.backYards) ?? finite(hole.backYards),
+      elevationDeltaFt: finite(source?.elevationDeltaFt) ?? finite(hole.elevationDeltaFt),
       fairwayGeo: source?.fairway || hole.fairwayGeo || null,
       bunkersGeo: source?.bunkers || hole.bunkersGeo || null,
       greenGeo: source?.green || hole.greenGeo || null,
@@ -810,14 +815,144 @@ function clusterOsmPieces(pieces) {
   return groups;
 }
 
-function scoreOsmCluster(cluster, hole, anchor) {
+function scoreOsmCluster(cluster, hole, anchor, distanceWeight = 0.05) {
   const target = asPair(hole?.greenCenter) || asPair(hole?.teeCenter) || anchor;
-  let score = target && cluster.centroid ? metersBetween(cluster.centroid, target) : 8000;
-  const yards = finite(hole?.yardage);
-  if (yards && cluster.lengthMeters) score += Math.abs(cluster.lengthMeters - yards * 0.9144) * 0.35;
+  let score = 0;
+  const yards = finite(hole?.yardage ?? hole?.yards);
+  if (yards && cluster.lengthMeters) score += Math.abs(cluster.lengthMeters / YARDS_TO_METERS - yards) * 4;
   const par = finite(hole?.par);
-  if (par && cluster.par && par !== cluster.par) score += 800;
+  if (par && cluster.par && par !== cluster.par) score += 900;
+  if (target && cluster.centroid) score += metersBetween(cluster.centroid, target) * distanceWeight;
+  else score += 8000;
   return score;
+}
+
+function layoutHintFrom(course) {
+  const club = String(course?.clubName || course?.facilityName || '').trim();
+  const named = String(course?.courseName || course?.layoutName || '').trim();
+  if (named && named.toLowerCase() !== club.toLowerCase()) return named;
+  const pieces = String(course?.name || '').split(/\s+[—–-]\s+/);
+  if (pieces.length > 1) {
+    const tail = pieces.slice(1).join(' ').trim();
+    if (tail && tail.toLowerCase() !== club.toLowerCase()) return tail;
+  }
+  return '';
+}
+
+function layoutTokens(value) {
+  return String(value || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 3 && !['golf', 'club', 'course', 'country', 'canyon', 'hills'].includes(word));
+}
+
+function layoutNameScore(areaName, hint) {
+  if (!hint || !areaName) return 0;
+  const hintTokens = layoutTokens(hint);
+  const areaTokens = layoutTokens(areaName);
+  if (!hintTokens.length || !areaTokens.length) return 0;
+  const overlap = hintTokens.some((word) => areaTokens.some((other) => other.includes(word) || word.includes(other)));
+  return overlap ? -20000 : 100000;
+}
+
+function averagePoint(points) {
+  const list = (points || []).filter(Boolean);
+  if (!list.length) return null;
+  return [
+    list.reduce((sum, point) => sum + point[0], 0) / list.length,
+    list.reduce((sum, point) => sum + point[1], 0) / list.length,
+  ];
+}
+
+function golfAreas(elements) {
+  const areas = [];
+  for (const element of elements || []) {
+    const tags = element?.tags || {};
+    if (tags.leisure !== 'golf_course') continue;
+    const rings = elementPolygons(element);
+    if (!rings.length) continue;
+    const memberKeys = new Set();
+    for (const member of element.members || []) {
+      if (member?.type && member.ref != null) memberKeys.add(`${member.type}/${member.ref}`);
+    }
+    areas.push({
+      name: String(tags.name || tags.ref || ''),
+      rings,
+      centroid: pieceCentroid(rings),
+      memberKeys,
+    });
+  }
+  return areas;
+}
+
+function pieceInArea(piece, area) {
+  if (piece?.key && area?.memberKeys?.has(piece.key)) return true;
+  if (!piece?.centroid || !area?.rings?.length) return false;
+  if (area.rings.some((ring) => pointInRing(piece.centroid, ring))) return true;
+  return area.rings.some((ring) => {
+    for (let index = 0; index < ring.length - 1; index += 1) {
+      if (metersToSegment(piece.centroid, ring[index], ring[index + 1]) <= 35) return true;
+    }
+    return false;
+  });
+}
+
+function yardageFit(pieces, holes) {
+  let compared = 0;
+  let error = 0;
+  const lengths = new Map();
+  const pars = new Map();
+  for (const piece of pieces || []) {
+    if (piece.kind !== 'hole' || !piece.number) continue;
+    if (piece.lengthMeters) lengths.set(piece.number, piece.lengthMeters / YARDS_TO_METERS);
+    if (piece.par) pars.set(piece.number, piece.par);
+  }
+  for (const hole of holes || []) {
+    const number = Number(hole?.number);
+    const yards = finite(hole?.yardage ?? hole?.yards);
+    const osmYards = lengths.get(number);
+    if (yards && osmYards) {
+      compared += 1;
+      error += Math.abs(osmYards - yards);
+    }
+    const par = finite(hole?.par);
+    const osmPar = pars.get(number);
+    if (par && osmPar && par !== osmPar) error += 40;
+  }
+  return { compared, error };
+}
+
+function scoreLayoutArea(area, members, course, coordinates) {
+  let score = layoutNameScore(area?.name, layoutHintFrom(course));
+  const centroid = area?.centroid || averagePoint((members || []).map((piece) => piece.centroid));
+  const target = courseAnchorPoint(course, coordinates) || coordinates;
+  if (centroid && target) score += metersBetween(centroid, target) * 0.12;
+  const fit = yardageFit(members, course?.holes);
+  if (fit.compared) score += (fit.error / fit.compared) * 12;
+  else score += 800;
+  return score;
+}
+
+function scopeOsmPieces(pieces, elements, course, coordinates) {
+  const hint = layoutHintFrom(course);
+  const areas = golfAreas(elements).filter((area) => pieces.some((piece) => pieceInArea(piece, area)));
+  if (areas.length) {
+    let best = null;
+    let bestScore = Infinity;
+    let bestPieces = [];
+    for (const area of areas) {
+      const members = pieces.filter((piece) => pieceInArea(piece, area));
+      const score = scoreLayoutArea(area, members, course, coordinates);
+      if (score < bestScore) {
+        best = area;
+        bestScore = score;
+        bestPieces = members;
+      }
+    }
+    if (best && layoutNameScore(best.name, hint) > 0) return { pieces: [], area: null };
+    return { pieces: bestPieces, area: best };
+  }
+  return { pieces, area: null };
 }
 
 function bucketFromCluster(cluster) {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
 import { deleteCompletedRound, loadCompletedRounds, readLocalCompletedRounds, updateCompletedRound, COMPLETED_ROUNDS_EVENT } from '../utils/completedRounds';
-import { CUSTOM_BALL, GAMER_BALL_FINISHES, GAMER_BALL_MODELS, gamerBallLabel, readGamerBall } from '../utils/gamerBall';
-import { postScoreToGhin } from '../utils/ghinSync';
+import GolfBallPicker from './GolfBallPicker';
+import { CUSTOM_GOLF_BALL, GOLF_BALL_CATEGORIES, GOLF_BALL_FINISHES, POPULAR_GOLF_BALLS, normalizeGolfBallFinish } from '../data/popularGolfBalls';
+import { gamerBallLabel, readGamerBall } from '../utils/gamerBall';
 
 const EM = '\u2014';
 const EMPTY = 'No completed rounds yet — tee off via Start Round to log your first GPS-verified scorecard and unlock achievements.';
@@ -170,10 +170,10 @@ function RoundEditor({ round, onCancel, onSaved }) {
   const [playedOn, setPlayedOn] = useState(() => dateInputValue(round.playedAt));
   const [teeBox, setTeeBox] = useState(round.teeBox || '');
   const savedBall = round.golfBall || readGamerBall();
-  const [ballModel, setBallModel] = useState(savedBall?.custom ? CUSTOM_BALL : (savedBall?.model || GAMER_BALL_MODELS[0]));
+  const [ballModel, setBallModel] = useState(savedBall?.custom ? CUSTOM_GOLF_BALL : (savedBall?.model || POPULAR_GOLF_BALLS[0].name));
   const [customBrand, setCustomBrand] = useState(savedBall?.customBrand || '');
   const [customModel, setCustomModel] = useState(savedBall?.customModel || '');
-  const [finish, setFinish] = useState(savedBall?.finish || GAMER_BALL_FINISHES[0]);
+  const [finish, setFinish] = useState(normalizeGolfBallFinish(savedBall?.finish));
   const [holes, setHoles] = useState(() => editorHoles(round));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -187,10 +187,10 @@ function RoundEditor({ round, onCancel, onSaved }) {
     try {
       const golfBall = {
         model: ballModel,
-        custom: ballModel === CUSTOM_BALL,
+        custom: ballModel === CUSTOM_GOLF_BALL,
         customBrand,
         customModel,
-        finish,
+        finish: normalizeGolfBallFinish(finish),
       };
       await updateCompletedRound({
         ...round,
@@ -225,23 +225,20 @@ function RoundEditor({ round, onCancel, onSaved }) {
         Tee Box
         <input value={teeBox} onChange={(event) => setTeeBox(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
       </label>
-      <label className="mt-2 block text-xs text-muted">
-        Golf Ball
-        <select value={ballModel} onChange={(event) => setBallModel(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm text-ink">
-          {GAMER_BALL_MODELS.map((model) => <option key={model} value={model}>{model}</option>)}
-          <option value={CUSTOM_BALL}>Custom brand / model</option>
-        </select>
-      </label>
-      {ballModel === CUSTOM_BALL ? (
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <input value={customBrand} onChange={(event) => setCustomBrand(event.target.value)} placeholder="Brand" className="min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
-          <input value={customModel} onChange={(event) => setCustomModel(event.target.value)} placeholder="Model" className="min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
-        </div>
-      ) : null}
-      <div className="mt-2 flex flex-wrap gap-2">
-        {GAMER_BALL_FINISHES.map((item) => (
-          <button key={item} type="button" onClick={() => setFinish(item)} className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${finish === item ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line text-ink'}`}>{item}</button>
-        ))}
+      <div className="mt-2">
+        <GolfBallPicker
+          balls={POPULAR_GOLF_BALLS}
+          categories={GOLF_BALL_CATEGORIES}
+          finishes={GOLF_BALL_FINISHES}
+          model={ballModel}
+          onModelChange={setBallModel}
+          customBrand={customBrand}
+          onCustomBrand={setCustomBrand}
+          customModel={customModel}
+          onCustomModel={setCustomModel}
+          finish={finish}
+          onFinish={setFinish}
+        />
       </div>
       <div className="mt-3 space-y-3">
         {holes.map((hole) => (
@@ -274,7 +271,7 @@ function RoundEditor({ round, onCancel, onSaved }) {
   );
 }
 
-function RoundCard({ round, open, onToggle, userId, ghinVerified, onChanged }) {
+function RoundCard({ round, open, onToggle, userId, onChanged }) {
   const under = round.scoreToPar != null && round.scoreToPar <= 0;
   const played = formatPlayed(round.playedAt);
   const place = placeLine(round);
@@ -287,26 +284,12 @@ function RoundCard({ round, open, onToggle, userId, ghinVerified, onChanged }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [posted, setPosted] = useState(Boolean(round.ghinPosted));
   const remove = async () => {
     setBusy(true);
     const result = await deleteCompletedRound(round, userId);
     setBusy(false);
     setConfirming(false);
     if (result?.remoteError) setError('Removed on this device. The cloud copy could not be deleted.');
-    onChanged?.();
-  };
-  const postGhin = async () => {
-    setBusy(true);
-    setError('');
-    const result = await postScoreToGhin(round);
-    setBusy(false);
-    if (result?.error || result?.posted !== true) {
-      setError(result?.error || 'Could not post this score to GHIN.');
-      return;
-    }
-    setPosted(true);
-    await updateCompletedRound({ ...round, ghinPosted: true, ghinPostedAt: result.ghin_posted_at || new Date().toISOString(), ghinReceipt: result.receipt || null }, userId);
     onChanged?.();
   };
   return (
@@ -367,13 +350,6 @@ function RoundCard({ round, open, onToggle, userId, ghinVerified, onChanged }) {
           <HoleTable title="Back 9" holes={back} />
           <HoleTable title="Total" holes={[...front, ...back]} summaryOnly />
           <button type="button" onClick={() => setEditing(true)} className="mt-3 min-h-[44px] w-full rounded-full border border-line text-sm font-semibold active:scale-[0.98]">Edit Round</button>
-          {ghinVerified ? (
-            posted ? (
-              <p className="mt-2 text-center text-sm font-semibold text-gold">Posted to GHIN</p>
-            ) : (
-              <button type="button" disabled={busy} onClick={postGhin} className="mt-2 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">Post to GHIN</button>
-            )
-          ) : null}
           {round.golfBall ? <p className="mt-2 text-xs text-muted">{gamerBallLabel(round.golfBall)}</p> : null}
         </div>
         )
@@ -473,7 +449,6 @@ export function PreviousRoundsPreview({ userId = null, onOpenRound, onViewAll })
 }
 
 export default function PreviousRoundsTab({ userId = null, initialOpenId = null }) {
-  const { profile } = useAuth();
   const rounds = useCompletedRounds(userId);
   const [openId, setOpenId] = useState(initialOpenId);
   const [revision, setRevision] = useState(0);
@@ -493,7 +468,6 @@ export default function PreviousRoundsTab({ userId = null, initialOpenId = null 
           key={`${round.id}-${revision}`}
           round={round}
           userId={userId}
-          ghinVerified={profile?.ghin_verified === true}
           open={openId === round.id}
           onToggle={() => setOpenId((current) => (current === round.id ? null : round.id))}
           onChanged={() => setRevision((value) => value + 1)}
