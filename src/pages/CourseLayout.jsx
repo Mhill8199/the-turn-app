@@ -45,6 +45,7 @@ import { courseGeometryTarget, hydrateGolfCourse, searchGolfCourses } from '../u
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
 import { persistPostRound } from '../components/PostRoundAnalyticsAndTrophies';
+import { readGamerBall } from '../utils/gamerBall';
 import CoursesHub from './CoursesHub';
 import { useUnits } from '../utils/distanceUnits';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -652,9 +653,11 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     const seen = new Set();
     const rows = [];
     for (const course of searchResults) {
-      const key = course?.publicId || course?.id;
-      if (!course || !key || seen.has(key)) continue;
-      if ((course.publicId && hidden.has(course.publicId)) || (course.id && hidden.has(course.id))) continue;
+      const layout = String(course?.layoutName || course?.name || '').trim().toLowerCase();
+      const key = `${course?.id || course?.publicId || ''}|${layout}`;
+      if (!course || key === '|' || seen.has(key)) continue;
+      const hiddenId = course.id && hidden.has(course.id);
+      if (hiddenId && !course.layoutName) continue;
       seen.add(key);
       rows.push(course);
     }
@@ -1526,6 +1529,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         state: state === 'Location Pending' ? '' : state,
         playedAt: new Date().toISOString(),
         teeBox: String(activeTee.label || activeTee.id || '').trim(),
+        golfBall: activeCourse?.golfBall || readGamerBall(),
         holes,
       };
       finishDraftRef.current = draft;
@@ -1534,6 +1538,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     return (
       <>
       <ActiveRoundFocus
+        courseName={activeCourse?.name || ''}
         holeNumber={activeHole.number}
         holeCount={layoutHoles.length === 9 ? 9 : 18}
         onRefreshCourse={refreshCourseData}

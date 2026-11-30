@@ -59,6 +59,27 @@ function normalizeGender(value) {
   return '';
 }
 
+function ghinColumns(profile) {
+  if (!profile || typeof profile !== 'object') return {};
+  const row = {};
+  const has = (key) => Object.prototype.hasOwnProperty.call(profile, key);
+  if (has('ghin_number')) row.ghin_number = profile.ghin_number ? String(profile.ghin_number) : null;
+  if (has('ghin_verified')) row.ghin_verified = profile.ghin_verified === true;
+  if (has('ghin_index')) {
+    const number = Number(profile.ghin_index);
+    row.ghin_index = Number.isFinite(number) ? Math.round(number * 10) / 10 : null;
+  }
+  if (has('ghin_last_synced_at')) row.ghin_last_synced_at = profile.ghin_last_synced_at || null;
+  if (has('ghin_consent_granted')) row.ghin_consent_granted = profile.ghin_consent_granted === true;
+  if (has('handicap_source')) {
+    row.handicap_source = ['ghin', 'turn_gps', 'estimated'].includes(profile.handicap_source)
+      ? profile.handicap_source
+      : 'estimated';
+  }
+  if (has('gamer_ball')) row.gamer_ball = profile.gamer_ball || null;
+  return row;
+}
+
 function preferenceColumns(profile) {
   const row = {};
   const division = normalizeDivision(profile?.preferred_foursome_division);
@@ -181,7 +202,7 @@ function profileRow(userId, profile) {
   if (profile.scoring_goal != null && profile.scoring_goal !== '') row.scoring_goal = Number(profile.scoring_goal);
   if (profile.handicap_index != null && profile.handicap_index !== '') row.handicap_index = Number(profile.handicap_index);
   if (Array.isArray(profile.club_distances)) row.club_distances = profile.club_distances;
-  Object.assign(row, handicapColumns(profile), preferenceColumns(profile));
+  Object.assign(row, handicapColumns(profile), preferenceColumns(profile), ghinColumns(profile));
   return row;
 }
 

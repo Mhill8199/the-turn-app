@@ -1026,7 +1026,9 @@ function catalogCourse(row) {
     course_id: courseId,
     golf_intel_id: publicId,
     layoutName,
-    name,
+    name: layoutName && name && !name.toLowerCase().includes(layoutName.toLowerCase())
+      ? `${name} — ${layoutName}`
+      : name,
     city: place.city,
     state: place.state,
     country: row.country || '',

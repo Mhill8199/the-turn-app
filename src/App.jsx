@@ -18,6 +18,7 @@ import { hasProAccess } from './utils/entitlements';
 import { courseGeometryTarget } from './utils/courseGeometryService';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
 import { BAG_EVENT, settleRoundBag } from './utils/clubBag';
+import { readGamerBall } from './utils/gamerBall';
 import FoursomeHub from './pages/FoursomeHub';
 import AccountSettings from './pages/AccountSettings';
 import AuthModal from './components/AuthModal';
@@ -438,6 +439,7 @@ const handleStartCheckout = async () => {
       lon: target.lon ?? course?.lon,
       coordinates: target.coordinates,
       ...(teeId ? { teeId, selectedTeeId: teeId } : {}),
+      golfBall: course?.golfBall || readGamerBall(),
     };
     try {
       localStorage.setItem('the-turn-selected-course', JSON.stringify(saved));

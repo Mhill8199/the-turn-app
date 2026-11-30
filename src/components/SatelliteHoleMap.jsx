@@ -22,7 +22,7 @@ const MAPBOX_RTL_PLUGIN = 'https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl
 const DB_NAME = 'the-turn-course-cache';
 const STORE_NAME = 'courses';
 const MAP_FALLBACK = { lat: 39.5, lon: -98.5 };
-const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
+const HOLE_FIT_PADDING = { top: 176, bottom: 196, left: 28, right: 132 };
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -915,7 +915,7 @@ function extendHoleBounds(bounds, node, state) {
   }
 }
 
-function frameHoleGeometry(hole) {
+function frameHoleGeometry(hole, features = []) {
   if (!hole) return null;
   const state = { count: 0 };
   const bounds = new mapboxgl.LngLatBounds();
@@ -939,6 +939,18 @@ function frameHoleGeometry(hole) {
   extendHoleBounds(bounds, hole.greenGeo, state);
   extendHoleBounds(bounds, hole.penalty_areas, state);
   extendHoleBounds(bounds, hole.hazards, state);
+  extendHoleBounds(bounds, hole.cartPaths, state);
+  extendHoleBounds(bounds, hole.rough, state);
+  extendHoleBounds(bounds, hole.roughPolygons, state);
+  extendHoleBounds(bounds, hole.woods, state);
+  extendHoleBounds(bounds, hole.woodsPolygons, state);
+  extendHoleBounds(bounds, hole.treeline, state);
+  for (const feature of features) {
+    const kind = feature?.kind;
+    if (!['fairway', 'bunker', 'water', 'green', 'cartpath', 'rough', 'woods', 'hole'].includes(kind)) continue;
+    extendHoleBounds(bounds, feature.rings, state);
+    extendHoleBounds(bounds, feature.line, state);
+  }
   const hasShape = Boolean(tee && green) || state.count - beforePolys >= 3;
   if (!hasShape || state.count < 2) return null;
   let west = bounds.getWest();
@@ -954,8 +966,7 @@ function frameHoleGeometry(hole) {
     south -= 0.0003;
     north += 0.0003;
   }
-  const bearing = tee && green ? computeTeeToGreenBearing(tee, green) : 0;
-  return { bounds: new mapboxgl.LngLatBounds([west, south], [east, north]), bearing };
+  return { bounds: new mapboxgl.LngLatBounds([west, south], [east, north]), bearing: 0 };
 }
 
 function pushGeoRings(rings, node) {
@@ -1645,13 +1656,13 @@ export default function SatelliteHoleMap({
       framedVectorRef.current = '';
       greenViewRef.current = false;
     }
-    const holeFrame = frameHoleGeometry(layoutHole);
+    const holeFrame = frameHoleGeometry(layoutHole, holeFeatures);
     if (holeFrame) {
       if (lastFramedHoleKeyRef.current === frameKey && framedVectorRef.current === 'geometry') return;
       safeResize(map);
       try {
         map.fitBounds(holeFrame.bounds, {
-          bearing: holeFrame.bearing,
+          bearing: 0,
           pitch: 0,
           padding: HOLE_FIT_PADDING,
           duration: 500,
@@ -1694,7 +1705,7 @@ export default function SatelliteHoleMap({
     safeResize(map);
     try {
         map.fitBounds(new mapboxgl.LngLatBounds([west, south], [east, north]), {
-        bearing: tee && green ? bearingBetween(tee, green) : 0,
+        bearing: 0,
         pitch: 0,
         padding: HOLE_FIT_PADDING,
         duration: 500,

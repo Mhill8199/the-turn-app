@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lock, Minus, Pencil, Plus } from 'lucide-react';
 import PrepWardrobe from './PrepWardrobe';
-import StockBag from './StockBag';
+import StockBag, { GamerGolfBallCard } from './StockBag';
 import { useAuth } from '../context/AuthContext';
 import { BAG_EVENT, readPerformance, writeBag } from '../utils/clubBag';
 import { useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
@@ -169,6 +169,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
         <p className="text-[11px] font-semibold uppercase tracking-wider text-turn">Clubs</p>
         <h1 className="text-2xl font-bold tracking-tight">Bag</h1>
       </div>
+      <GamerGolfBallCard />
       <TabBar
         tab={tab}
         setTab={(name) => {

@@ -7,6 +7,7 @@ import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
+import { COMPLETED_ROUNDS_EVENT } from '../utils/completedRounds';
 import { UPCOMING_EVENT, readUpcomingRound } from '../utils/upcomingRound';
 import { formatHandicapGoal } from '../utils/userProfile';
 import { hasProAccess } from '../utils/entitlements';
@@ -350,7 +351,17 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
     const closest = candidates[0];
     return { ...closest, teeLabel: formatTeeClock(closest.stamp) };
   }, [upcomingRound, lobbies, now]);
-  const rounds = useMemo(() => collectRounds(), []);
+  const [scoreRevision, setScoreRevision] = useState(0);
+  useEffect(() => {
+    const bump = () => setScoreRevision((value) => value + 1);
+    window.addEventListener(COMPLETED_ROUNDS_EVENT, bump);
+    window.addEventListener('storage', bump);
+    return () => {
+      window.removeEventListener(COMPLETED_ROUNDS_EVENT, bump);
+      window.removeEventListener('storage', bump);
+    };
+  }, []);
+  const rounds = useMemo(() => collectRounds(), [scoreRevision]);
   const fullRounds = rounds.filter((round) => round.holes === 18);
   const average = fullRounds.length
     ? fullRounds.reduce((sum, round) => sum + round.strokes, 0) / fullRounds.length

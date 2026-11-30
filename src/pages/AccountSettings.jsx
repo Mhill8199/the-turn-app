@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import DeleteAccountSection from '../components/DeleteAccountSection';
-import { indexLabel } from '../components/VerificationBadge';
+import { indexLabel, resolveVerification } from '../components/VerificationBadge';
+import { COMPLETED_ROUNDS_EVENT, readLocalCompletedRounds } from '../utils/completedRounds';
+import { localTurnGpsIndex, lookupHandicap, validGhinNumber } from '../utils/ghinSync';
 import { LanguageSelector, useLanguage } from '../i18n/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -36,22 +38,7 @@ function tourProFromProfile(profile) {
 
 function countLoggedRounds() {
   try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem('the-turn-scores-v2');
-    if (!raw) return 0;
-    const scores = JSON.parse(raw);
-    if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return null;
-    let count = 0;
-    for (const holeMap of Object.values(scores)) {
-      if (!holeMap || typeof holeMap !== 'object' || Array.isArray(holeMap)) continue;
-      const logged = Object.values(holeMap).some((entry) => {
-        if (typeof entry === 'number') return Number.isFinite(entry);
-        const strokes = Number(entry?.strokes);
-        return Number.isFinite(strokes);
-      });
-      if (logged) count += 1;
-    }
-    return count;
+    return readLocalCompletedRounds().length;
   } catch {
     return null;
   }
@@ -204,6 +191,11 @@ export default function AccountSettings({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [home, setHome] = useState(homeCourse ?? null);
+  const [ghinNumber, setGhinNumber] = useState(String(safeProfile?.ghin_number || ''));
+  const [ghinConsent, setGhinConsent] = useState(safeProfile?.ghin_consent_granted === true);
+  const [ghinNotice, setGhinNotice] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [roundsPlayed, setRoundsPlayed] = useState(() => countLoggedRounds());
 
   useEffect(() => {
     setDisplayName(profileName);
@@ -222,6 +214,61 @@ export default function AccountSettings({
   useEffect(() => {
     setHome(homeCourse ?? null);
   }, [homeKey, homeCourse]);
+
+  useEffect(() => {
+    setGhinNumber(String(safeProfile?.ghin_number || ''));
+    setGhinConsent(safeProfile?.ghin_consent_granted === true);
+  }, [safeProfile?.ghin_number, safeProfile?.ghin_consent_granted]);
+
+  useEffect(() => {
+    const sync = () => setRoundsPlayed(countLoggedRounds());
+    window.addEventListener(COMPLETED_ROUNDS_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(COMPLETED_ROUNDS_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const syncGhin = async () => {
+    const number = String(ghinNumber || '').trim();
+    if (!validGhinNumber(number)) {
+      setGhinNotice('Enter a 7 or 8 digit GHIN number.');
+      return;
+    }
+    if (!ghinConsent) {
+      setGhinNotice('Consent is required before GHIN lookup.');
+      return;
+    }
+    setSyncing(true);
+    setGhinNotice('');
+    await saveProfileFields({ ghin_number: number, ghin_consent_granted: true });
+    const result = await lookupHandicap(number);
+    if (result?.error) {
+      setGhinNotice(result.error);
+      setSyncing(false);
+      return;
+    }
+    const sandbox = result.sandbox !== false;
+    const patch = {
+      ghin_number: number,
+      ghin_consent_granted: true,
+      ghin_last_synced_at: result.ghin_last_synced_at || new Date().toISOString(),
+      ghin_verified: sandbox ? false : result.ghin_verified === true,
+      handicap_source: sandbox ? (result.turn_gps_index != null ? 'turn_gps' : 'estimated') : 'ghin',
+    };
+    if (!sandbox && result.ghin_index != null) {
+      patch.ghin_index = result.ghin_index;
+      patch.current_handicap = result.ghin_index;
+      setCurrentHandicap(handicapToInput(result.ghin_index));
+    } else if (result.turn_gps_index != null) {
+      patch.current_handicap = result.turn_gps_index;
+      setCurrentHandicap(handicapToInput(result.turn_gps_index));
+    }
+    await saveProfileFields(patch);
+    setGhinNotice(sandbox ? 'Sandbox sync. No official USGA index was created.' : 'Official GHIN index synced.');
+    setSyncing(false);
+  };
 
   const saveProfileFields = async (partial) => {
     setSaving(true);
@@ -267,8 +314,14 @@ export default function AccountSettings({
   const daylightOn = mode === 'light';
   const gpsVerified = gpsVerifiedFromProfile(safeProfile);
   const tourProStatus = tourProFromProfile(safeProfile);
-  const roundsPlayed = countLoggedRounds();
   const indexText = indexLabel(safeProfile);
+  const officialGhin = safeProfile?.ghin_verified === true;
+  const turnIndex = localTurnGpsIndex();
+  const turnGps = !officialGhin && (safeProfile?.handicap_source === 'turn_gps' || turnIndex != null);
+  const verificationLabel = resolveVerification(safeProfile);
+  const syncedLabel = safeProfile?.ghin_last_synced_at
+    ? new Date(safeProfile.ghin_last_synced_at).toLocaleString()
+    : EM;
 
   return (
     <div className="min-h-full space-y-4 bg-canvas pb-4 text-ink">
@@ -306,6 +359,52 @@ export default function AccountSettings({
           </div>
         </div>
       </section>
+
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-ink">USGA GHIN & Handicap Index</h2>
+        {officialGhin ? (
+          <span className="inline-flex min-h-[28px] items-center rounded-full border border-gold bg-gold/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-gold">Official GHIN Verified</span>
+        ) : turnGps ? (
+          <span className="inline-flex min-h-[28px] items-center rounded-full border border-turn bg-turn/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-turn">Turn GPS Index</span>
+        ) : (
+          <span className="inline-flex min-h-[28px] items-center rounded-full border border-line bg-canvas px-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Manual / Estimated</span>
+        )}
+        <p className="text-sm tabular-nums text-ink">Index {officialGhin ? (safeProfile?.ghin_index ?? indexText) : turnGps ? (turnIndex ?? indexText) : indexText}</p>
+        <p className="text-[11px] text-muted">{verificationLabel}</p>
+        <label className="block text-xs text-muted">
+          GHIN number
+          <input
+            inputMode="numeric"
+            maxLength={8}
+            value={ghinNumber}
+            onChange={(event) => setGhinNumber(event.target.value.replace(/\D/g, '').slice(0, 8))}
+            className="mt-1 w-full min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums text-ink outline-none focus:border-turn"
+          />
+        </label>
+        <label className="flex min-h-[44px] items-start gap-2 text-sm text-ink">
+          <input type="checkbox" className="mt-1" checked={ghinConsent} onChange={(event) => setGhinConsent(event.target.checked)} />
+          <span>I authorize The Turn to look up my USGA Handicap Index and post approved scores to GHIN</span>
+        </label>
+        <button type="button" disabled={syncing} onClick={syncGhin} className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98] disabled:opacity-60">
+          {syncing ? 'Syncing...' : 'Verify & Sync GHIN'}
+        </button>
+        <p className="text-xs tabular-nums text-muted">Last synced {syncedLabel}</p>
+        <button type="button" disabled={syncing} onClick={syncGhin} className="min-h-[44px] w-full rounded-full border border-line text-sm font-semibold active:scale-[0.98]">Refresh Index</button>
+        {!officialGhin && !turnGps ? (
+          <label className="block text-xs text-muted">
+            Manual handicap
+            <input
+              inputMode="decimal"
+              value={currentHandicap}
+              onChange={(event) => setCurrentHandicap(event.target.value)}
+              placeholder="Not set"
+              className="mt-1 w-full min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums text-ink outline-none focus:border-turn"
+            />
+          </label>
+        ) : null}
+        {ghinNotice ? <p className="text-sm text-muted">{ghinNotice}</p> : null}
+      </section>
+
       <div className="rounded-3xl border border-line bg-card p-4">
         <h1 className="text-lg font-bold">Settings</h1>
         <p className="mt-1 text-sm text-muted">{email}</p>

@@ -67,6 +67,7 @@ export default function ActiveRoundFocus({
   onRefreshCourse,
   refreshingCourse = false,
   headerExtra = null,
+  courseName = '',
   centerYards,
   frontYards,
   backYards,
@@ -160,11 +161,15 @@ export default function ActiveRoundFocus({
   };
 
   const openStrategy = () => {
+    if (!proAccess) {
+      onOpenPaywall?.('Live Audio Caddie');
+      return;
+    }
     setGreenOpen(false);
     onViewChange?.('hole');
     setStrategyOpen((open) => {
       const next = !open;
-      if (next && proAccess) speak();
+      if (next) speak();
       onStrategyChange?.(next);
       return next;
     });
@@ -179,7 +184,7 @@ export default function ActiveRoundFocus({
           <button
             type="button"
             onClick={onExitHome}
-            className="mb-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-sm font-semibold text-white"
+            className="mb-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-sm font-semibold text-white active:scale-[0.98]"
           >
             {t('backToPlayer')}
           </button>
@@ -194,7 +199,7 @@ export default function ActiveRoundFocus({
                   type="button"
                   onClick={() => onSelectHole?.(number)}
                   aria-pressed={active}
-                  className={`min-h-[44px] min-w-[44px] shrink-0 rounded-full text-sm font-semibold tabular-nums ${
+                  className={`min-h-[44px] min-w-[44px] shrink-0 rounded-full text-sm font-semibold tabular-nums active:scale-[0.98] ${
                     active ? 'bg-white text-[#10B981]' : 'bg-white/10 text-white'
                   }`}
                 >
@@ -206,7 +211,7 @@ export default function ActiveRoundFocus({
           <button
             type="button"
             onClick={onOpenScorecard}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white px-2 text-sm font-bold tabular-nums text-[#10B981]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white px-2 text-sm font-bold tabular-nums text-[#10B981] active:scale-[0.98]"
             aria-label={`Open live scorecard, ${scoreLabel}`}
           >
             {scoreLabel}
@@ -218,13 +223,14 @@ export default function ActiveRoundFocus({
               const saved = draft ? persistPostRound(draft, user?.id) : null;
               onEndRound?.(saved);
             }}
-            className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-white"
+            className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-white active:scale-[0.98]"
           >
             End
           </button>
         </div>
         <div className="pt-1 text-center text-[11px] font-semibold tracking-wide text-white/90">
-          {subtitle}
+          {courseName ? <div className="truncate">{courseName}</div> : null}
+          <div className="tabular-nums">{subtitle}</div>
         </div>
         {headerExtra ? <div className="pt-1">{headerExtra}</div> : null}
         {onRefreshCourse ? (
@@ -243,7 +249,7 @@ export default function ActiveRoundFocus({
         <button
           type="button"
           onClick={onSetPin}
-          className="pointer-events-auto flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#0B0D0C]/80 text-[10px] font-semibold text-[#10B981] backdrop-blur-md"
+          className="pointer-events-auto flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#0B0D0C]/80 text-[10px] font-semibold text-[#10B981] backdrop-blur-md active:scale-[0.98]"
         >
           <Flag size={14} />
           SET PIN
@@ -279,7 +285,7 @@ export default function ActiveRoundFocus({
           type="button"
           onClick={openGreen}
           aria-pressed={greenOpen}
-          className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md"
+          className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md active:scale-[0.98]"
         >
           <Map size={14} className="mx-auto text-[#10B981]" />
           Green Map
@@ -292,7 +298,7 @@ export default function ActiveRoundFocus({
             onViewChange?.('hole');
             onStrategyChange?.(false);
           }}
-          className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md"
+          className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md active:scale-[0.98]"
         >
           Full Hole
         </button>
@@ -300,7 +306,7 @@ export default function ActiveRoundFocus({
           type="button"
           onClick={openStrategy}
           aria-pressed={strategyOpen}
-          className="pointer-events-auto min-h-[44px] rounded-2xl border border-[#D4AF37]/50 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold text-[#D4AF37] backdrop-blur-md"
+          className="pointer-events-auto min-h-[44px] rounded-2xl border border-[#D4AF37]/50 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold text-[#D4AF37] backdrop-blur-md active:scale-[0.98]"
         >
           STRATEGY
         </button>
@@ -350,7 +356,7 @@ export default function ActiveRoundFocus({
         </div>
       ) : null}
 
-      <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-50 flex items-stretch gap-2 bg-[#0B0D0C]/85 px-2 pt-2 backdrop-blur-md pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-50 flex items-stretch gap-2 bg-[#0B0D0C]/85 px-2 pt-2 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
         <div className="flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-2xl border border-white/10">
           <div className="tabular-nums text-lg font-bold leading-none">{shotCount}</div>
           <div className="text-[10px] font-semibold tracking-wider text-white/60">SHOTS</div>
@@ -360,7 +366,7 @@ export default function ActiveRoundFocus({
             type="button"
             aria-label="Fewer putts"
             onClick={() => onChangePutts?.(-1)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full active:scale-[0.98]"
           >
             <Minus size={16} />
           </button>
@@ -372,7 +378,7 @@ export default function ActiveRoundFocus({
             type="button"
             aria-label="More putts"
             onClick={() => onChangePutts?.(1)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full active:scale-[0.98]"
           >
             <Plus size={16} />
           </button>
@@ -380,7 +386,7 @@ export default function ActiveRoundFocus({
         <button
           type="button"
           onClick={onMarkShot}
-          className="min-h-[44px] flex-1 rounded-2xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C]"
+          className="min-h-[44px] flex-1 rounded-2xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
         >
           + SHOT
         </button>

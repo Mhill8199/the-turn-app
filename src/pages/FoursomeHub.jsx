@@ -5,7 +5,7 @@ import FoursomeSwipeDeck from '../components/FoursomeSwipeDeck';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { haversineMeters } from '../utils/globalCourseCatalog';
-import { resolveVerification } from '../components/VerificationBadge';
+import { meetsVerificationTier, resolveVerification } from '../components/VerificationBadge';
 import {
   DIVISION_KEY,
   FOURS_DIVISIONS,
@@ -117,6 +117,7 @@ export default function FoursomeHub({ onLaunchRound }) {
   const [gpsNote, setGpsNote] = useState('');
   const [division, setDivision] = useState(() => readSavedDivision(user?.id, profile));
   const [matchHandicap, setMatchHandicap] = useState(true);
+  const [minTier, setMinTier] = useState('any');
   const [postMatch, setPostMatch] = useState(true);
   const [postDivision, setPostDivision] = useState(() => readSavedDivision(user?.id, profile));
   const [teeTime, setTeeTime] = useState('');
@@ -232,8 +233,15 @@ export default function FoursomeHub({ onLaunchRound }) {
 
   const joinLobby = async (card) => {
     const lobby = (store.lobbies || []).find((item) => String(item.id) === String(card.id)) || card;
-    if ((card.spotsFilled || 0) >= (card.spotsTotal || 4)) {
+    const filled = Number(card.spotsFilled ?? lobby.current_players ?? lobby.spots_filled ?? 0);
+    const cap = Number(card.spotsTotal ?? lobby.max_players ?? lobby.spots_total ?? 4);
+    if (filled >= cap) {
       setNotice('That foursome is full.');
+      return;
+    }
+    const requiredTier = lobby.min_verification_tier || card.min_verification_tier || 'any';
+    if (!meetsVerificationTier(profile, requiredTier)) {
+      setNotice('This foursome requires a higher verification tier.');
       return;
     }
     const member = {
@@ -244,19 +252,20 @@ export default function FoursomeHub({ onLaunchRound }) {
       handicap: userHandicap,
       joined_at: new Date().toISOString(),
     };
+    let remoteNote = '';
     try {
       const { error } = await supabase.from('round_lobby_members').insert({
         lobby_id: lobby.id,
         user_id: user?.id || null,
         display_name: name,
       });
-      if (error) setNotice('Seat kept on this device.');
+      if (error) remoteNote = 'Seat kept on this device.';
     } catch {
-      setNotice('Seat kept on this device.');
+      remoteNote = 'Seat kept on this device.';
     }
     rememberJoin(lobby, member);
     setJoined({ ...card, members: [...(card.members || []), member] });
-    setNotice('');
+    setNotice(remoteNote);
   };
 
   const joinByCode = async (event) => {
@@ -317,7 +326,8 @@ export default function FoursomeHub({ onLaunchRound }) {
       host_id: user?.id || null,
       host_name: name,
       host_handicap: userHandicap,
-      host_verification: resolveVerification(profile, { gpsOnDevice: Boolean(origin) }),
+      host_verification: resolveVerification(profile),
+      min_verification_tier: minTier,
       division: divisionValue,
       min_handicap: range?.min ?? null,
       max_handicap: range?.max ?? null,
@@ -345,6 +355,9 @@ export default function FoursomeHub({ onLaunchRound }) {
         division: divisionValue,
         min_handicap: localLobby.min_handicap,
         max_handicap: localLobby.max_handicap,
+        min_verification_tier: minTier,
+        max_players: 4,
+        current_players: 1,
         status: 'open',
       };
       let inserted = await supabase.from('round_lobbies').insert(payload).select('*').maybeSingle();
@@ -506,6 +519,25 @@ export default function FoursomeHub({ onLaunchRound }) {
               <input type="checkbox" checked={postMatch} onChange={(event) => setPostMatch(event.target.checked)} />
               Match Within ±15% Handicap
             </label>
+            <div>
+              <p className="text-xs text-muted">Required verification</p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {[
+                  ['any', 'Any Golfer'],
+                  ['turn_gps', 'Turn GPS-Verified+'],
+                  ['ghin', 'Official GHIN Verified'],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setMinTier(id)}
+                    className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${minTier === id ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <button type="submit" className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Post open foursome</button>
             <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-[44px] w-full rounded-full border border-turn text-sm font-semibold text-turn active:scale-[0.98]">Schedule Future Round</button>
           </form>

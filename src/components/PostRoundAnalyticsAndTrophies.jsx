@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Trophy, Award, Crosshair, Flame } from 'lucide-react';
 import SocialScorecardGenerator from './SocialScorecardGenerator';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
-import { saveCompletedRound } from '../utils/completedRounds';
+import { saveCompletedRound, updateCompletedRound } from '../utils/completedRounds';
+import { postScoreToGhin } from '../utils/ghinSync';
 
 export function persistPostRound(round, userId) {
   if (!round || typeof round !== 'object') return null;
@@ -52,6 +53,27 @@ export default function PostRoundAnalyticsAndTrophies({
   const { user, profile } = useAuth();
   const proAccess = hasProAccess(profile);
   const achievements = Array.isArray(completedRound?.achievements) ? completedRound.achievements : [];
+  const [posted, setPosted] = useState(Boolean(completedRound?.ghinPosted));
+  const [postError, setPostError] = useState('');
+  const [posting, setPosting] = useState(false);
+  const postGhin = async () => {
+    if (!completedRound) return;
+    setPosting(true);
+    setPostError('');
+    const result = await postScoreToGhin(completedRound);
+    setPosting(false);
+    if (result?.error || result?.posted !== true) {
+      setPostError(result?.error || 'Could not post this score to GHIN.');
+      return;
+    }
+    setPosted(true);
+    await updateCompletedRound({
+      ...completedRound,
+      ghinPosted: true,
+      ghinPostedAt: result.ghin_posted_at || new Date().toISOString(),
+      ghinReceipt: result.receipt || null,
+    }, user?.id);
+  };
 
   useEffect(() => {
     if (completedRound) persistPostRound(completedRound, user?.id);
@@ -148,6 +170,16 @@ export default function PostRoundAnalyticsAndTrophies({
         </div>
       </section>
 
+      {profile?.ghin_verified === true && completedRound ? (
+        posted ? (
+          <p className="text-center text-sm font-semibold text-gold">Posted to GHIN</p>
+        ) : (
+          <button type="button" disabled={posting} onClick={postGhin} className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">
+            {posting ? 'Posting...' : 'Post to GHIN'}
+          </button>
+        )
+      ) : null}
+      {postError ? <p className="text-sm text-[#EF4444]">{postError}</p> : null}
       <SocialScorecardGenerator />
     </div>
   );

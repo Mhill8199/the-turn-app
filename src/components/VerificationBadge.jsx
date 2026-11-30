@@ -1,27 +1,26 @@
 const EM = '\u2014';
 
-function textOf(value) {
-  if (value == null) return '';
-  return String(value).trim();
+/** Official GHIN only when ghin_verified is true. A stored number is not verification. */
+export function resolveVerification(source) {
+  const profile = source && typeof source === 'object' ? source : {};
+  if (profile.ghin_verified === true) return 'Official GHIN Verified';
+  const gpsRounds = Number(profile.gps_verified_rounds ?? profile.gps_round_count);
+  if (profile.handicap_source === 'turn_gps' || (Number.isFinite(gpsRounds) && gpsRounds >= 3)) {
+    return 'Turn GPS-Verified';
+  }
+  return 'Vouched Casual';
 }
 
-/** One of the three real tiers. Never invents a GHIN number. */
-export function resolveVerification(source, { gpsOnDevice = false } = {}) {
-  const profile = source && typeof source === 'object' ? source : {};
-  const tier = textOf(profile.verification_tier || profile.verify_tier || profile.verification || profile.badge).toLowerCase();
-  const hasGhin = profile.ghin_verified === true
-    || Boolean(textOf(profile.ghin_id))
-    || Boolean(textOf(profile.ghin_number))
-    || Boolean(textOf(profile.ghin))
-    || tier.includes('ghin');
-  if (hasGhin) return 'GHIN Verified';
-  const hasGps = profile.gps_verified === true
-    || profile.turn_gps_verified === true
-    || Boolean(textOf(profile.gps_verified_at))
-    || tier.includes('gps')
-    || gpsOnDevice;
-  if (hasGps) return 'Turn GPS-Verified';
-  return 'Vouched';
+export function verificationRank(source) {
+  const label = typeof source === 'string' ? source : resolveVerification(source);
+  if (label.includes('GHIN') && label !== 'Vouched Casual') return 2;
+  if (label.includes('GPS')) return 1;
+  return 0;
+}
+
+export function meetsVerificationTier(profile, required) {
+  const need = required === 'ghin' || required === 'official' ? 2 : (required === 'turn_gps' ? 1 : 0);
+  return verificationRank(profile) >= need;
 }
 
 export function indexLabel(profile) {
@@ -33,12 +32,12 @@ export function indexLabel(profile) {
   return EM;
 }
 
-export default function VerificationBadge({ label = 'Vouched' }) {
-  const ghin = label.startsWith('GHIN');
-  const gps = label.includes('GPS');
-  const tone = ghin ? '#D4AF37' : gps ? '#10B981' : '#F4F7F5';
-  const background = ghin ? 'rgba(212, 175, 55, 0.16)' : gps ? 'rgba(16, 185, 129, 0.16)' : '#131715';
-  const border = ghin || gps ? tone : 'rgba(255,255,255,0.22)';
+export default function VerificationBadge({ label = 'Vouched Casual' }) {
+  const ghin = String(label).includes('GHIN');
+  const gps = String(label).includes('GPS');
+  const tone = ghin ? '#F59E0B' : gps ? '#10B981' : '#94A3B8';
+  const background = ghin ? 'rgba(245, 158, 11, 0.16)' : gps ? 'rgba(16, 185, 129, 0.16)' : '#1E293B';
+  const border = ghin || gps ? tone : '#64748B';
   return (
     <span
       className="inline-flex min-h-[28px] max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"

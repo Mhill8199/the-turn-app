@@ -3,6 +3,7 @@ import { Briefcase, Plus, Trash2, AlertTriangle, CheckCircle2, Layers, Compass, 
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
+import { CUSTOM_BALL, GAMER_BALL_EVENT, GAMER_BALL_FINISHES, GAMER_BALL_MODELS, readGamerBall, writeGamerBall } from '../utils/gamerBall';
 
 export const DEFAULT_CUSTOM_BAG = [
   { id: '1', club_type: 'Driver', loft: 10.5, bounce_grind: 'Std', carry_yards: 265, total_yards: 284, shot_shape: 'Straight', grip_model: 'Golf Pride MCC Plus4', rounds_on_grip: 14 },
@@ -22,6 +23,73 @@ export const DEFAULT_CUSTOM_BAG = [
 function parseBounceDeg(bounceGrind = '') {
   const match = String(bounceGrind).match(/(\d{1,2})/);
   return match ? Number(match[1]) : null;
+}
+
+export function GamerGolfBallCard() {
+  const { user, saveProfile } = useAuth();
+  const current = readGamerBall();
+  const [model, setModel] = useState(current?.custom ? CUSTOM_BALL : (current?.model || GAMER_BALL_MODELS[0]));
+  const [customBrand, setCustomBrand] = useState(current?.customBrand || '');
+  const [customModel, setCustomModel] = useState(current?.customModel || '');
+  const [finish, setFinish] = useState(current?.finish || GAMER_BALL_FINISHES[0]);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const sync = () => {
+      const ball = readGamerBall();
+      if (!ball) return;
+      setModel(ball.custom ? CUSTOM_BALL : ball.model);
+      setCustomBrand(ball.customBrand || '');
+      setCustomModel(ball.customModel || '');
+      setFinish(ball.finish || GAMER_BALL_FINISHES[0]);
+    };
+    window.addEventListener(GAMER_BALL_EVENT, sync);
+    return () => window.removeEventListener(GAMER_BALL_EVENT, sync);
+  }, []);
+
+  const save = async () => {
+    const ball = await writeGamerBall({
+      model,
+      custom: model === CUSTOM_BALL,
+      customBrand,
+      customModel,
+      finish,
+    }, user?.id);
+    if (ball && user?.id && typeof saveProfile === 'function') {
+      try {
+        await saveProfile({ gamer_ball: ball });
+      } catch {
+        // Local storage already has the ball.
+      }
+    }
+    setNotice(ball ? 'Gamer ball saved.' : 'Choose a ball model.');
+  };
+
+  return (
+    <section className="rounded-3xl border border-line bg-card p-4">
+      <h2 className="text-sm font-semibold text-ink">Gamer Golf Ball</h2>
+      <label className="mt-3 block text-xs text-muted">
+        Model
+        <select value={model} onChange={(event) => setModel(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm text-ink">
+          {GAMER_BALL_MODELS.map((item) => <option key={item} value={item}>{item}</option>)}
+          <option value={CUSTOM_BALL}>Custom brand / model</option>
+        </select>
+      </label>
+      {model === CUSTOM_BALL ? (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <input value={customBrand} onChange={(event) => setCustomBrand(event.target.value)} placeholder="Brand" className="min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
+          <input value={customModel} onChange={(event) => setCustomModel(event.target.value)} placeholder="Model" className="min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink" />
+        </div>
+      ) : null}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {GAMER_BALL_FINISHES.map((item) => (
+          <button key={item} type="button" onClick={() => setFinish(item)} className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${finish === item ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line text-ink'}`}>{item}</button>
+        ))}
+      </div>
+      <button type="button" onClick={save} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">Save Gamer Ball</button>
+      {notice ? <p className="mt-2 text-sm text-muted">{notice}</p> : null}
+    </section>
+  );
 }
 
 export default function StockBag({ clubs, setClubs }) {
