@@ -626,7 +626,7 @@ function teeHoleFrom(row: JsonRecord): TeeHoleCard | null {
   const hole: TeeHoleCard = { number };
   const par = num(row.par);
   const yardage = num(row.yardage ?? row.yards ?? row.length);
-  const handicap = handicapOf(row.allocation, row.handicap, row.hcp, row.strokeIndex, row.stroke);
+  const handicap = handicapOf(row.allocation, row.handicap, row.hcp, row.strokeIndex);
   if (par != null && par > 0) hole.par = par;
   if (yardage != null && yardage > 0) hole.yardage = yardage;
   if (handicap != null) hole.handicap = handicap;

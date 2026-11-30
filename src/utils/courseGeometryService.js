@@ -444,6 +444,7 @@ function cacheIsUsable(cached, forceRefresh) {
   if (!Array.isArray(cached.holes) || !cached.holes.length) return false;
   if (cached.holes.some((hole) => hole?.isSynthetic === true)) return false;
   if (!Array.isArray(cached.tees)) return false;
+  if (cached.coordOrder !== 'lnglat') return false;
   return cached.source === 'golf-intel' || cached.source === 'openstreetmap';
 }
 

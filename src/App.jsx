@@ -15,6 +15,7 @@ import CoursesHub from './pages/CoursesHub';
 import RoundStart from './components/RoundStart';
 import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
 import { hasProAccess } from './utils/entitlements';
+import { courseGeometryTarget } from './utils/courseGeometryService';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
 import { BAG_EVENT, settleRoundBag } from './utils/clubBag';
 import FoursomeHub from './pages/FoursomeHub';
@@ -419,27 +420,22 @@ const handleStartCheckout = async () => {
 
   const beginRound = (course, partners) => {
     const name = String(course?.name || '').trim();
-    const publicId = String(course?.publicId || course?.golf_intel_id || course?.golfIntelId || '').trim();
-    const lng = Number(course?.lon ?? course?.lng);
-    const lat = Number(course?.lat);
-    const coordinates = Array.isArray(course?.coordinates) && course.coordinates.length >= 2
-      ? course.coordinates
-      : (Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : null);
-    const id = String(course?.id || course?.course_id || course?.courseId || (publicId ? `gi-${publicId}` : '')).trim();
-    if (!name && !id && !publicId) {
+    const target = courseGeometryTarget(course);
+    if (!name && !target.id && !target.publicId) {
       goTo('play');
       return;
     }
     const saved = {
       ...course,
-      id: id || `course-${name}`,
+      ...target,
+      id: target.id || `course-${name}`,
       name: name || 'Saved course',
-      publicId,
-      golf_intel_id: publicId,
-      course_id: id || course?.course_id || '',
-      lat: Number.isFinite(lat) ? lat : course?.lat,
-      lon: Number.isFinite(lng) ? lng : course?.lon,
-      coordinates,
+      publicId: target.publicId,
+      golf_intel_id: target.golf_intel_id,
+      course_id: target.course_id || target.id,
+      lat: target.lat ?? course?.lat,
+      lon: target.lon ?? course?.lon,
+      coordinates: target.coordinates,
     };
     try {
       localStorage.setItem('the-turn-selected-course', JSON.stringify(saved));
@@ -448,7 +444,7 @@ const handleStartCheckout = async () => {
     }
     setRoundCourse(saved);
     setSocialLaunch({
-      token: `${id}-${Date.now()}`,
+      token: `${saved.id}-${Date.now()}`,
       courseId: saved.id,
       publicId: saved.publicId,
       golf_intel_id: saved.golf_intel_id,
@@ -466,11 +462,11 @@ const handleStartCheckout = async () => {
       return;
     }
     const existing = readRoundSession();
-    if (!(existing?.active && existing.courseId === id)) {
+    if (!(existing?.active && existing.courseId === saved.id)) {
       writeRoundSession({
         active: true,
-        holeIdx: existing?.courseId === id && Number.isFinite(Number(existing?.holeIdx)) ? existing.holeIdx : 0,
-        courseId: id,
+        holeIdx: existing?.courseId === saved.id && Number.isFinite(Number(existing?.holeIdx)) ? existing.holeIdx : 0,
+        courseId: saved.id,
       });
     }
     setIsRoundActive(true);

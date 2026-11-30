@@ -1148,7 +1148,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     typeof rawEntry === 'number'
       ? { strokes: rawEntry, putts: 2, fir: activeHole.par > 3 ? 'hit' : 'na', gir: rawEntry - 2 <= activeHole.par - 2 }
       : rawEntry || {
-          strokes: activeHole.par,
+          strokes: knownScore(activeHole.par) || 4,
           putts: 2,
           fir: activeHole.par > 3 ? 'hit' : 'na',
           gir: defaultGir,

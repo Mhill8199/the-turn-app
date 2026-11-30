@@ -763,6 +763,7 @@ async function writeGeometry(record) {
     source: record.source || '',
     generated: Boolean(record.generated),
     isSynthetic: false,
+    coordOrder: 'lnglat',
     tees: Array.isArray(record.tees) ? record.tees : [],
     holes,
     placements: record.placements || {},
