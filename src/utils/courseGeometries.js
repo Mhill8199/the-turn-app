@@ -651,15 +651,28 @@ async function readLegacyFeatures(course) {
   }
 }
 
+function lngLatPoint(first, second) {
+  const a = finite(first);
+  const b = finite(second);
+  if (a == null || b == null) return null;
+  let lng = a;
+  let lat = b;
+  if (Math.abs(a) <= 90 && Math.abs(b) > 90) {
+    lng = b;
+    lat = a;
+  }
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return null;
+  return { lon: lng, lat };
+}
+
 function positionsToRing(coords) {
   if (!Array.isArray(coords)) return [];
   const ring = [];
   for (const pair of coords) {
     if (!Array.isArray(pair) || pair.length < 2) continue;
-    const lon = finite(pair[0]);
-    const lat = finite(pair[1]);
-    if (lat == null || lon == null) continue;
-    ring.push({ lat, lon });
+    const point = lngLatPoint(pair[0], pair[1]);
+    if (!point) continue;
+    ring.push(point);
   }
   return ring;
 }
@@ -684,9 +697,8 @@ function ringsFromGeoJson(geo) {
 
 function pointFromGeo(geo, rings) {
   if (geo?.type === 'Point') {
-    const lon = finite(geo.coordinates?.[0]);
-    const lat = finite(geo.coordinates?.[1]);
-    if (lat != null && lon != null) return { lat, lon };
+    const point = lngLatPoint(geo.coordinates?.[0], geo.coordinates?.[1]);
+    if (point) return point;
   }
   if (geo && finite(geo.lat) != null && finite(geo.lon ?? geo.lng) != null) {
     return { lat: finite(geo.lat), lon: finite(geo.lon ?? geo.lng) };
@@ -710,8 +722,9 @@ function toPlayableHole(hole) {
   return {
     number,
     holeId: finite(hole.holeId) ?? undefined,
-    par: finite(hole.par) || (yards ? parForYards(yards) : 4),
-    yards: yards != null ? Math.round(yards) : undefined,
+    par: finite(hole.par),
+    yards: yards != null ? Math.round(yards) : null,
+    isSynthetic: hole.isSynthetic === true,
     handicap: knownHandicap(hole.handicap, hole.allocation, hole.hcp, hole.strokeIndex),
     bearingDeg: tee && green ? bearingBetween(tee, green) : 0,
     tee,
@@ -721,11 +734,25 @@ function toPlayableHole(hole) {
     bunkers,
     water: penalty,
     penalty,
+    teeGeo: hole.tee || null,
+    fairwayGeo: hole.fairway || null,
+    greenGeo: hole.green || null,
+    bunkersGeo: hole.bunkers || null,
+    penaltyGeo: hole.penalty_areas || hole.penaltyAreas || null,
     generated: false,
   };
 }
 
+function recordIsSynthetic(record) {
+  if (!record || record.isSynthetic === true) return true;
+  const holes = Array.isArray(record.holes) ? record.holes : [];
+  return holes.length > 0 && holes.every((hole) => hole?.isSynthetic === true);
+}
+
 async function writeGeometry(record) {
+  if (recordIsSynthetic(record)) return;
+  const holes = (record.holes || []).filter((hole) => hole?.isSynthetic !== true);
+  if (!holes.length) return;
   const compact = {
     key: record.key,
     courseId: record.courseId || '',
@@ -735,7 +762,9 @@ async function writeGeometry(record) {
     lon: record.lon,
     source: record.source || '',
     generated: Boolean(record.generated),
-    holes: record.holes || [],
+    isSynthetic: false,
+    tees: Array.isArray(record.tees) ? record.tees : [],
+    holes,
     placements: record.placements || {},
     fetchedAt: record.fetchedAt || Date.now(),
   };
@@ -774,7 +803,7 @@ export async function readStoredGeometry(courseOrKey) {
   const key = typeof courseOrKey === 'string' ? courseOrKey : geometryKey(courseOrKey);
   if (!key) return null;
   const row = await readGeometry(key);
-  if (!row?.holes?.length) return null;
+  if (!row?.holes?.length || recordIsSynthetic(row)) return null;
   return withFeatures(row);
 }
 
@@ -800,12 +829,15 @@ export async function rememberHydratedGeometry(course, normalized) {
     courseName: anchored.name || '',
     lat,
     lon,
-    source: 'golf-intel',
+    source: normalized?.source || 'golf-intel',
     generated: false,
+    isSynthetic: normalized?.isSynthetic === true,
+    tees: Array.isArray(normalized?.tees) ? normalized.tees : [],
     holes,
     placements: {},
     fetchedAt: Date.now(),
   });
+  if (record.isSynthetic === true) return record;
   await writeGeometry(record);
   return record;
 }
@@ -858,6 +890,8 @@ export async function loadPlayableGeometry(course, { signal } = {}) {
     }
   }
 
+  const synthetic = !holeWays.length || holes.every((hole) => hole?.generated === true);
+  const playableHoles = holes.map((hole) => (hole?.generated ? { ...hole, isSynthetic: true } : hole));
   let record = withFeatures({
     key,
     courseId: course.id,
@@ -865,12 +899,13 @@ export async function loadPlayableGeometry(course, { signal } = {}) {
     lat,
     lon,
     generated: generated || !holeWays.length,
-    holes,
+    isSynthetic: synthetic,
+    holes: playableHoles,
     placements: cached?.placements || {},
     fetchedAt: Date.now(),
   });
   if (Object.keys(record.placements).length) record = applyPlacements(record);
-  await writeGeometry(record);
+  if (!record.isSynthetic) await writeGeometry(record);
   return record;
 }
 

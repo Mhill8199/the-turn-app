@@ -272,7 +272,179 @@ function withCenters(record, normalized) {
     state: normalized?.state || record.state,
     lat: tee ? tee[1] : (finite(record.lat) ?? record.lat),
     lon: tee ? tee[0] : (finite(record.lon) ?? record.lon),
+    tees: Array.isArray(normalized?.tees) ? normalized.tees : (record.tees || []),
+    isSynthetic: normalized?.isSynthetic === true || record.isSynthetic === true,
   };
+}
+
+const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+
+function closePairRing(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return ring || [];
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (!first || !last || first[0] !== last[0] || first[1] !== last[1]) return [...ring, [first[0], first[1]]];
+  return ring;
+}
+
+function axisAlignedSquare(ring) {
+  if (!Array.isArray(ring) || ring.length < 4 || ring.length > 6) return false;
+  const closed = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+  const points = closed ? ring.slice(0, -1) : ring;
+  if (points.length !== 4) return false;
+  const lngs = new Set(points.map((point) => Number(point[0]).toFixed(5)));
+  const lats = new Set(points.map((point) => Number(point[1]).toFixed(5)));
+  return lngs.size === 2 && lats.size === 2;
+}
+
+function realRings(value) {
+  return ringsAsLngLat(value).filter((ring) => ring.length >= 4 && !axisAlignedSquare(ring));
+}
+
+function latLonRingLength(ring) {
+  if (!Array.isArray(ring)) return 0;
+  return ring.filter((point) => finite(point?.lat) != null && finite(point?.lon ?? point?.lng) != null).length;
+}
+
+function holeHasRealRing(hole) {
+  if (!hole || hole.isSynthetic === true) return false;
+  const keys = ['tee', 'fairway', 'green', 'bunkers', 'penalty_areas', 'greenRings', 'fairwayGeo', 'greenGeo', 'bunkersGeo', 'penaltyGeo'];
+  return keys.some((key) => {
+    const value = hole[key];
+    if (realRings(value).length) return true;
+    if (!Array.isArray(value)) return false;
+    if (latLonRingLength(value) >= 4) return true;
+    return value.some((ring) => latLonRingLength(ring) >= 4 || realRings(ring).length > 0);
+  });
+}
+
+function courseHasRealRings(record) {
+  return (record?.holes || []).some(holeHasRealRing);
+}
+
+function geometryFromRings(rings) {
+  const closed = (rings || []).filter((ring) => ring.length >= 4).map(closePairRing);
+  if (!closed.length) return null;
+  if (closed.length === 1) return { type: 'Polygon', coordinates: [closed[0]] };
+  return { type: 'MultiPolygon', coordinates: closed.map((ring) => [ring]) };
+}
+
+function overpassQuery(lat, lng) {
+  const la = Number(lat).toFixed(5);
+  const lo = Number(lng).toFixed(5);
+  return `[out:json][timeout:25];(way["leisure"="golf_course"](around:1500,${la},${lo});relation["leisure"="golf_course"](around:1500,${la},${lo});way["golf"="hole"](around:1500,${la},${lo});relation["golf"="hole"](around:1500,${la},${lo});way["golf"="green"](around:1500,${la},${lo});relation["golf"="green"](around:1500,${la},${lo});way["golf"="tee"](around:1500,${la},${lo});relation["golf"="tee"](around:1500,${la},${lo});way["golf"="fairway"](around:1500,${la},${lo});relation["golf"="fairway"](around:1500,${la},${lo});way["golf"="bunker"](around:1500,${la},${lo});relation["golf"="bunker"](around:1500,${la},${lo}););out geom;`;
+}
+
+function osmRef(tags) {
+  const match = String(tags?.ref ?? tags?.['golf:ref'] ?? tags?.hole ?? '').match(/\d+/);
+  if (!match) return null;
+  const number = Number(match[0]);
+  return number >= 1 && number <= 18 ? number : null;
+}
+
+function osmElementRings(element) {
+  const sources = [];
+  if (Array.isArray(element?.geometry)) sources.push(element.geometry);
+  if (Array.isArray(element?.members)) {
+    for (const member of element.members) {
+      if (Array.isArray(member?.geometry)) sources.push(member.geometry);
+    }
+  }
+  const rings = [];
+  for (const geometry of sources) {
+    const ring = [];
+    for (const point of geometry) {
+      const pair = toLngLat(point?.lon, point?.lat);
+      if (pair) ring.push(pair);
+    }
+    if (ring.length >= 2) rings.push(ring);
+  }
+  return rings;
+}
+
+async function fetchOverpassElements(coordinates, signal) {
+  if (!coordinates) return [];
+  const [lng, lat] = coordinates;
+  const response = await fetch(OVERPASS_URL, {
+    method: 'POST',
+    body: overpassQuery(lat, lng),
+    signal,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'text/plain;charset=UTF-8',
+    },
+  });
+  if (!response.ok) throw new Error(`Overpass ${response.status}`);
+  const payload = await response.json();
+  return Array.isArray(payload?.elements) ? payload.elements : [];
+}
+
+function emptyShapeBucket() {
+  return { tee: [], fairway: [], bunker: [], green: [], line: null };
+}
+
+function mergeOverpass(record, elements, coordinates) {
+  const buckets = new Map();
+  for (const element of elements || []) {
+    if (element?.type !== 'way' && element?.type !== 'relation') continue;
+    const tags = element.tags || {};
+    const number = osmRef(tags);
+    const kind = String(tags.golf || '');
+    if (!number || !['hole', 'green', 'tee', 'fairway', 'bunker'].includes(kind)) continue;
+    const bucket = buckets.get(number) || emptyShapeBucket();
+    const rings = osmElementRings(element);
+    if (kind === 'hole') {
+      const line = rings.find((ring) => ring.length >= 2);
+      if (line) bucket.line = line;
+    } else if (kind === 'tee') {
+      bucket.tee.push(...rings.filter((ring) => ring.length >= 4));
+    } else if (kind === 'fairway') {
+      bucket.fairway.push(...rings.filter((ring) => ring.length >= 4));
+    } else if (kind === 'bunker') {
+      bucket.bunker.push(...rings.filter((ring) => ring.length >= 4));
+    } else if (kind === 'green') {
+      bucket.green.push(...rings.filter((ring) => ring.length >= 4));
+    }
+    buckets.set(number, bucket);
+  }
+  if (!buckets.size) return record;
+  const byNumber = new Map((record?.holes || []).map((hole) => [Number(hole.number), hole]));
+  for (const number of buckets.keys()) {
+    if (!byNumber.has(number)) {
+      byNumber.set(number, { number, par: null, yardage: null, handicap: null });
+    }
+  }
+  const holes = [...byNumber.values()].map((hole) => {
+    const bucket = buckets.get(Number(hole.number));
+    if (!bucket) return hole;
+    const next = { ...hole, isSynthetic: false };
+    if (!holeHasRealRing(hole)) {
+      if (bucket.tee.length) next.tee = geometryFromRings(bucket.tee);
+      if (bucket.fairway.length) next.fairway = geometryFromRings(bucket.fairway);
+      if (bucket.bunker.length) next.bunkers = geometryFromRings(bucket.bunker);
+      if (bucket.green.length) next.green = geometryFromRings(bucket.green);
+    }
+    if (bucket.line && !asPair(next.teeCenter)) next.teeCenter = bucket.line[0];
+    if (bucket.line && !asPair(next.greenCenter)) next.greenCenter = bucket.line[bucket.line.length - 1];
+    return next;
+  }).sort((a, b) => Number(a.number) - Number(b.number));
+  const tee = asPair(holes.find((hole) => Number(hole.number) === 1)?.teeCenter);
+  return {
+    ...(record || {}),
+    source: record?.source || 'openstreetmap',
+    isSynthetic: false,
+    lat: tee ? tee[1] : (record?.lat ?? coordinates?.[1] ?? null),
+    lon: tee ? tee[0] : (record?.lon ?? coordinates?.[0] ?? null),
+    holes,
+  };
+}
+
+function cacheIsUsable(cached, forceRefresh) {
+  if (forceRefresh || !cached || cached.isSynthetic === true) return false;
+  if (!Array.isArray(cached.holes) || !cached.holes.length) return false;
+  if (cached.holes.some((hole) => hole?.isSynthetic === true)) return false;
+  if (!Array.isArray(cached.tees)) return false;
+  return cached.source === 'golf-intel' || cached.source === 'openstreetmap';
 }
 
 function catalogCourse(row) {
@@ -321,37 +493,81 @@ export async function searchGolfCourses(query, { signal, userLat, userLon } = {}
   }
 }
 
-export async function hydrateGolfCourse(course, { signal } = {}) {
-  const publicId = String(course?.publicId || '').trim();
-  if (!publicId) return null;
+export async function hydrateGolfCourse(course, { signal, forceRefresh = false } = {}) {
+  const target = courseGeometryTarget(course);
+  if (!target.publicId && !target.coordinates) return null;
   const anchored = {
     ...course,
-    id: course?.id || `gi-${publicId}`,
-    publicId,
+    id: target.id || (target.coordinates ? `geo-${target.coordinates[0].toFixed(5)},${target.coordinates[1].toFixed(5)}` : ''),
+    publicId: target.publicId,
+    golf_intel_id: target.golf_intel_id,
+    course_id: target.course_id,
+    name: target.name || course?.name,
+    lat: target.lat ?? course?.lat,
+    lon: target.lon ?? course?.lon,
+    coordinates: target.coordinates,
   };
-  const cached = await readStoredGeometry(anchored);
-  if (cached?.source === 'golf-intel' && cached.holes?.length) {
-    return withCenters({ ...cached, holes: cached.holes.map(normalizeHole) });
+  let normalized = null;
+  if (!forceRefresh) {
+    const cached = await readStoredGeometry(anchored);
+    if (cacheIsUsable(cached, false)) {
+      normalized = normalizeHydrated({ ...cached, holes: cached.holes.map(normalizeHole) });
+    }
   }
-  if (signal?.aborted) throw abortError();
-  const data = await invokeProxy({ action: 'hydrate', publicId });
-  if (signal?.aborted) throw abortError();
-  if (!data || data.error || !Array.isArray(data.holes)) return null;
-  const normalized = normalizeHydrated(data);
+  if (!normalized && target.publicId) {
+    if (signal?.aborted) throw abortError();
+    const data = await invokeProxy({
+      action: 'hydrate',
+      publicId: target.publicId,
+      golf_intel_id: target.golf_intel_id,
+      course_id: target.course_id,
+      lat: target.lat ?? undefined,
+      lon: target.lon ?? undefined,
+      forceRefresh: Boolean(forceRefresh),
+    });
+    if (signal?.aborted) throw abortError();
+    if (data && !data.error && Array.isArray(data.holes)) normalized = normalizeHydrated(data);
+  }
+  if (!normalized) {
+    normalized = {
+      publicId: target.publicId,
+      source: target.publicId ? 'golf-intel' : 'openstreetmap',
+      name: target.name,
+      lat: target.lat,
+      lon: target.lon,
+      tees: [],
+      holes: [],
+      isSynthetic: false,
+    };
+  }
+  if (!courseHasRealRings(normalized) && target.coordinates && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    try {
+      const elements = await fetchOverpassElements(target.coordinates, signal);
+      normalized = normalizeHydrated(mergeOverpass(normalized, elements, target.coordinates));
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+    }
+  }
+  const view = {
+    ...normalized,
+    isSynthetic: normalized?.isSynthetic === true,
+  };
+  if (view.isSynthetic) return withCenters(view, view);
   const stored = await rememberHydratedGeometry({
     ...anchored,
-    city: normalized.city || anchored.city,
-    state: normalized.state || anchored.state,
-    lat: normalized.lat ?? anchored.lat,
-    lon: normalized.lon ?? anchored.lon,
-  }, normalized);
-  return withCenters(stored, normalized);
+    city: view.city || anchored.city,
+    state: view.state || anchored.state,
+    lat: view.lat ?? anchored.lat,
+    lon: view.lon ?? anchored.lon,
+  }, view);
+  return withCenters(stored, view);
 }
 
-export function hydrateCourse(publicId, options) {
-  const id = String(publicId || '').trim();
+export function hydrateCourse(courseOrId, options) {
+  if (courseOrId && typeof courseOrId === 'object') return hydrateGolfCourse(courseOrId, options);
+  const id = String(courseOrId || '').trim();
   if (!id) return Promise.resolve(null);
-  return hydrateGolfCourse({ publicId: id, id: `gi-${id}` }, options);
+  return hydrateGolfCourse({ publicId: id, id: id.startsWith('gi-') ? id : `gi-${id}` }, options);
 }
 
 export async function fetchGreenSlope(identifiers = {}) {
