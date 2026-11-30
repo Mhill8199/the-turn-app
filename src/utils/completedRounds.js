@@ -1,5 +1,7 @@
 import { STARTER_COURSES } from './globalCourseCatalog';
 import { supabase } from '../lib/supabase';
+import { publishPerformance } from './clubBag';
+import { normalizeGamerBall, readGamerBall } from './gamerBall';
 
 export const COMPLETED_ROUNDS_KEY = 'completedRounds';
 export const ROUND_HISTORY_KEY = 'roundHistory';
@@ -36,6 +38,7 @@ function normalizeHole(entry, number) {
   const putts = typeof entry === 'object' && entry ? finite(entry.putts) : null;
   const par = typeof entry === 'object' && entry ? finite(entry.par) : null;
   const yards = typeof entry === 'object' && entry ? finite(entry.yards ?? entry.yardage) : null;
+  const penalties = typeof entry === 'object' && entry ? finite(entry.penalties ?? entry.penalty_strokes) : null;
   let gir = null;
   let fir = null;
   if (typeof entry === 'object' && entry) {
@@ -49,6 +52,7 @@ function normalizeHole(entry, number) {
     yards,
     score,
     putts,
+    penalties,
     gir,
     fir,
   };
@@ -127,6 +131,14 @@ export function normalizeRound(raw) {
     state: cleanPlace(raw.state),
     playedAt: raw.playedAt || raw.played_at || raw.date || raw.completedAt || null,
     teeBox: String(raw.teeBox || raw.tee_box || raw.tee || '').trim(),
+    golfBall: normalizeGamerBall(raw.golfBall || raw.golf_ball || raw.gamer_ball),
+    courseRating: finite(raw.courseRating ?? raw.course_rating),
+    slope: finite(raw.slope ?? raw.slope_rating),
+    adjustedGross: finite(raw.adjustedGross ?? raw.adjusted_gross),
+    homeAway: raw.homeAway || raw.home_away || null,
+    ghinPosted: raw.ghinPosted == null && raw.ghin_posted == null ? null : Boolean(raw.ghinPosted ?? raw.ghin_posted),
+    ghinPostedAt: raw.ghinPostedAt || raw.ghin_posted_at || null,
+    ghinReceipt: raw.ghinReceipt || raw.ghin_post_receipt || null,
     holes,
     achievements,
     gross: finite(raw.gross ?? raw.totalGross ?? raw.score ?? stats.score),
@@ -314,41 +326,159 @@ function remotePayload(round, userId) {
     gir_pct: round.girPct,
     holes: round.holes,
     achievements: round.achievements,
+    golf_ball: round.golfBall || null,
+    course_rating: round.courseRating,
+    slope: round.slope,
+    ghin_posted: round.ghinPosted === true,
+    ghin_posted_at: round.ghinPostedAt || null,
+    ghin_post_receipt: round.ghinReceipt || null,
   };
 }
 
+const OPTIONAL_REMOTE_KEYS = ['golf_ball', 'course_rating', 'slope', 'ghin_posted', 'ghin_posted_at', 'ghin_post_receipt'];
+
+function withoutOptional(row) {
+  const core = { ...row };
+  for (const key of OPTIONAL_REMOTE_KEYS) delete core[key];
+  return core;
+}
+
+function sameScoreRecord(round, courseId) {
+  if (String(round?.id || '') === `scores:${courseId}`) return true;
+  return Boolean(round?.courseId) && String(round.courseId) === String(courseId);
+}
+
+function holeMapFromRound(round) {
+  const next = {};
+  for (const hole of round.holes || []) {
+    if (hole.score == null && hole.putts == null && hole.penalties == null && hole.fir == null && hole.gir == null) continue;
+    next[hole.number] = {
+      strokes: hole.score,
+      putts: hole.putts,
+      penalties: hole.penalties,
+      gir: hole.gir,
+      fir: hole.fir,
+      par: hole.par,
+      yards: hole.yards,
+      statsRecorded: hole.score != null || hole.putts != null,
+    };
+  }
+  return next;
+}
+
+function writeScoresForRound(round) {
+  const scores = readJson(SCORES_KEY, {});
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return;
+  let changed = false;
+  for (const [courseId, holeMap] of Object.entries(scores)) {
+    if (!sameScoreRecord(round, courseId)) continue;
+    scores[courseId] = holeMapFromRound(round);
+    changed = true;
+  }
+  if (!changed && String(round.id || '').startsWith('scores:')) {
+    const courseId = String(round.id).slice('scores:'.length);
+    if (courseId) {
+      scores[courseId] = holeMapFromRound(round);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  try {
+    localStorage.setItem(SCORES_KEY, JSON.stringify(scores));
+    window.dispatchEvent(new CustomEvent(COMPLETED_ROUNDS_EVENT));
+  } catch {
+    // The completed-round list still has the edited card.
+  }
+}
+
+function removeScoresForRound(round) {
+  const scores = readJson(SCORES_KEY, {});
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return;
+  let changed = false;
+  for (const [courseId, holeMap] of Object.entries(scores)) {
+    if (!sameScoreRecord(round, courseId, holeMap)) continue;
+    delete scores[courseId];
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    localStorage.setItem(SCORES_KEY, JSON.stringify(scores));
+    window.dispatchEvent(new CustomEvent(COMPLETED_ROUNDS_EVENT));
+  } catch {
+    // The completed-round list is already gone.
+  }
+}
+
+function performanceFromRounds(rounds) {
+  const latest = (rounds || []).find((round) => round.gross != null || round.putts != null || round.firPct != null || round.girPct != null);
+  if (!latest) return { score: null, putts: null, gir: null, fir: null, misses: { left: 0, right: 0 } };
+  let left = 0;
+  let right = 0;
+  for (const hole of latest.holes || []) {
+    if (hole.fir === 'left') left += 1;
+    if (hole.fir === 'right') right += 1;
+  }
+  return {
+    score: latest.gross,
+    putts: latest.putts,
+    gir: latest.girPct,
+    fir: latest.firPct,
+    misses: { left, right },
+  };
+}
+
+function refreshPerformance() {
+  publishPerformance(performanceFromRounds(readLocalCompletedRounds()));
+}
+
+async function writeRemoteRow(table, row, userId, clientId) {
+  const existing = await supabase.from(table).select('id').eq('user_id', userId).eq('client_id', clientId).limit(1);
+  if (existing.error) return existing.error;
+  const found = Array.isArray(existing.data) && existing.data.length > 0;
+  const attempt = found
+    ? await supabase.from(table).update(row).eq('user_id', userId).eq('client_id', clientId)
+    : await supabase.from(table).insert(row);
+  if (!attempt.error) return null;
+  const core = withoutOptional(row);
+  const retry = found
+    ? await supabase.from(table).update(core).eq('user_id', userId).eq('client_id', clientId)
+    : await supabase.from(table).insert(core);
+  return retry.error || null;
+}
+
 async function pushRemote(round, userId) {
-  if (!userId || !round?.id) return;
+  if (!userId || !round?.id) return null;
   const row = remotePayload(round, userId);
+  let error = null;
   try {
-    const existing = await supabase.from('rounds').select('id').eq('user_id', userId).eq('client_id', round.id).limit(1);
-    if (!existing.error && (!Array.isArray(existing.data) || existing.data.length === 0)) {
-      await supabase.from('rounds').insert(row);
-    }
+    error = await writeRemoteRow('rounds', row, userId, round.id);
   } catch {
-    // A missing rounds table stays local.
+    error = error || { message: 'Could not save the round.' };
   }
   try {
-    const existing = await supabase.from('scorecards').select('id').eq('user_id', userId).eq('client_id', round.id).limit(1);
-    if (!existing.error && Array.isArray(existing.data) && existing.data.length) return;
-    if (!existing.error) {
-      await supabase.from('scorecards').insert({
-        user_id: userId,
-        client_id: round.id,
-        course_name: round.courseName || null,
-        city: round.city || null,
-        state: round.state || null,
-        played_at: round.playedAt || null,
-        tee_box: round.teeBox || null,
-        holes: round.holes,
-        gross: round.gross,
-        putts: round.putts,
-        achievements: round.achievements,
-      });
-    }
+    const card = {
+      user_id: userId,
+      client_id: round.id,
+      course_name: round.courseName || null,
+      city: round.city || null,
+      state: round.state || null,
+      played_at: round.playedAt || null,
+      tee_box: round.teeBox || null,
+      holes: round.holes,
+      gross: round.gross,
+      putts: round.putts,
+      achievements: round.achievements,
+      golf_ball: round.golfBall || null,
+      ghin_posted: round.ghinPosted === true,
+      ghin_posted_at: round.ghinPostedAt || null,
+      ghin_post_receipt: round.ghinReceipt || null,
+    };
+    const cardError = await writeRemoteRow('scorecards', card, userId, round.id);
+    if (cardError) error = error || cardError;
   } catch {
-    // A missing scorecards table stays local.
+    error = error || { message: 'Could not save the scorecard.' };
   }
+  return error;
 }
 
 export function saveCompletedRound(round, userId) {
@@ -385,9 +515,65 @@ export function saveCompletedRound(round, userId) {
     const summary = summarizeRound(next);
     next = { ...next, ...summary };
   }
+  if (!next.golfBall) next.golfBall = readGamerBall();
   writeStored(dedupeRounds([next, ...kept]));
+  writeScoresForRound(next);
+  refreshPerformance();
   if (userId) void pushRemote(next, userId);
   return next;
+}
+
+export async function updateCompletedRound(round, userId) {
+  const normalized = normalizeRound(round);
+  if (!normalized) return null;
+  const stored = readStoredLists();
+  const existing = stored.find((item) => sameIdentity(item, normalized));
+  const kept = stored.filter((item) => !sameIdentity(item, normalized));
+  let next = {
+    ...(existing || {}),
+    ...normalized,
+    id: existing?.id || normalized.id,
+    clientId: existing?.clientId || normalized.clientId || normalized.id,
+    playedAt: normalized.playedAt || existing?.playedAt || null,
+    golfBall: normalized.golfBall || existing?.golfBall || readGamerBall(),
+    achievements: existing?.achievements?.length ? existing.achievements : normalized.achievements,
+    newAchievements: existing?.newAchievements || normalized.newAchievements,
+    ghinPosted: normalized.ghinPosted == null ? Boolean(existing?.ghinPosted) : normalized.ghinPosted,
+    ghinPostedAt: normalized.ghinPostedAt || existing?.ghinPostedAt || null,
+    ghinReceipt: normalized.ghinReceipt || existing?.ghinReceipt || null,
+    userId: userId || existing?.userId || normalized.userId || null,
+  };
+  next = { ...next, ...summarizeRound(next) };
+  writeStored(dedupeRounds([next, ...kept]));
+  writeScoresForRound(next);
+  refreshPerformance();
+  if (userId) await pushRemote(next, userId);
+  return next;
+}
+
+export async function deleteCompletedRound(round, userId) {
+  const stored = readStoredLists().filter((item) => !sameIdentity(item, round));
+  writeStored(stored);
+  removeScoresForRound(round);
+  refreshPerformance();
+  if (!userId || !round?.id) return { remoteError: null };
+  const keys = [...new Set([round.id, round.clientId].filter(Boolean))];
+  let remoteError = null;
+  for (const key of keys) {
+    try {
+      const roundsResult = await supabase.from('rounds').delete().eq('user_id', userId).eq('client_id', key);
+      if (roundsResult.error) remoteError = roundsResult.error.message || 'Could not delete the cloud round.';
+    } catch {
+      remoteError = remoteError || 'Could not delete the cloud round.';
+    }
+    try {
+      const cardsResult = await supabase.from('scorecards').delete().eq('user_id', userId).eq('client_id', key);
+      if (cardsResult.error) remoteError = cardsResult.error.message || 'Could not delete the cloud scorecard.';
+    } catch {
+      remoteError = remoteError || 'Could not delete the cloud scorecard.';
+    }
+  }
+  return { remoteError };
 }
 
 function rowsOf(result) {

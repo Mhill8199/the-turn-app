@@ -31,6 +31,25 @@ export function readPerformance() {
   return value && typeof value === 'object' ? value : null;
 }
 
+export function publishPerformance(partial) {
+  const previous = readPerformance() || {};
+  const next = { ...previous };
+  if (partial && typeof partial === 'object') {
+    for (const key of ['score', 'putts', 'gir', 'fir', 'strokesGained', 'misses']) {
+      if (Object.prototype.hasOwnProperty.call(partial, key)) next[key] = partial[key];
+    }
+  }
+  try {
+    localStorage.setItem(PERFORMANCE_KEY, JSON.stringify(next));
+  } catch {
+    // The bag event still asks Clubs to re-read whatever is stored.
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BAG_EVENT, { detail: readBag() }));
+  }
+  return next;
+}
+
 function clubKey(club) {
   return String(club?.club_type || club?.name || '').trim().toLowerCase();
 }
