@@ -2,7 +2,7 @@
 import JuniorStudentPassModal from './components/JuniorStudentPassModal';
 import OnCourseHoleHUD from './components/OnCourseHoleHUD';
 import VeteranOwnedBadge from './components/VeteranOwnedBadge';
-import { Sun, Moon, Play, MapPin, Users, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound, Briefcase } from 'lucide-react';
+import { Sun, Moon, MapPin, Users, Crown, LogOut, Watch, Glasses, X, ShieldCheck, Check, Loader2, KeyRound, Copy, Sliders, UserRound, Briefcase } from 'lucide-react';
 import { useTheme } from './context/ThemeContext';
 import { useAuth } from './context/AuthContext';
 import { useUnits } from './utils/distanceUnits';
@@ -564,6 +564,13 @@ const handleStartCheckout = async () => {
             }}
             onOpenAccount={() => goTo('account')}
             onPlayCourse={(course) => beginRound(course)}
+            onStartRound={(course) => {
+              if (!course?.name) {
+                goTo('play');
+                return;
+              }
+              beginRound(course);
+            }}
             onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
           />
         )}
@@ -938,7 +945,6 @@ const handleStartCheckout = async () => {
               { id: 'clubs', label: 'Clubs', icon: Briefcase },
               { id: 'courses', label: 'Courses', icon: MapPin },
               { id: 'social', label: 'Foursome', icon: Users },
-              { id: 'play', label: 'Start Round', icon: Play, accent: true },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -948,16 +954,12 @@ const handleStartCheckout = async () => {
                   type="button"
                   onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
                   className={`flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-tight active:scale-[0.98] ${
-                    tab.accent
-                      ? 'bg-[#10B981] text-[#0B0D0C]'
-                      : active
-                        ? 'text-[#10B981]'
-                        : 'text-white/55'
+                    active ? 'text-[#10B981]' : 'text-white/55'
                   }`}
                 >
                   <Icon size={16} />
                   <span className="max-w-full truncate">{tab.label}</span>
-                  {active && !tab.accent ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-[#10B981]" /> : null}
+                  {active ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-[#10B981]" /> : null}
                 </button>
               );
             })}
