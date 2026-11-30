@@ -39,7 +39,9 @@ import {
   fetchCoursesNear,
   rememberGlobalCourses,
   normalizeCourseName,
+  courseSearchKey,
 } from '../utils/globalCourseCatalog';
+import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import { placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
 import { courseGeometryTarget, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
@@ -253,10 +255,8 @@ function uniqueByPublicIdentity(courses) {
   const seen = new Set();
   for (const course of courses || []) {
     if (!course || typeof course !== 'object') continue;
-    const courseId = String(course.course_id || course.courseId || course.publicId || course.id || '');
-    const layout = String(course.layoutName || course.name || '').trim().toLowerCase();
-    const key = courseId || layout ? `${courseId}|${layout}` : '';
-    if (key) {
+    const key = courseSearchKey(course);
+    if (key && key !== '::') {
       if (seen.has(key)) continue;
       seen.add(key);
     }
@@ -299,7 +299,10 @@ function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
     >
       <span className="min-w-0">
         <span className="block text-sm font-semibold truncate text-ink">{course.name}</span>
-        <span className="block text-[11px] truncate text-muted">{place}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+          {place ? <span className="truncate">{place}</span> : null}
+          {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+        </span>
       </span>
       <span className="shrink-0 text-right">
         {distance ? <span className="block text-xs tabular-nums text-turn">{distance}</span> : null}
@@ -647,17 +650,15 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   const searchRows = useMemo(() => {
     const hidden = new Set();
     for (const course of [...recentRows, ...nearRows]) {
-      if (course?.publicId) hidden.add(course.publicId);
       if (course?.id) hidden.add(course.id);
     }
     const seen = new Set();
     const rows = [];
     for (const course of searchResults) {
-      const layout = String(course?.layoutName || course?.name || '').trim().toLowerCase();
-      const key = `${course?.id || course?.publicId || ''}|${layout}`;
-      if (!course || key === '|' || seen.has(key)) continue;
+      const key = courseSearchKey(course);
+      if (!course || !key || key === '::' || seen.has(key)) continue;
       const hiddenId = course.id && hidden.has(course.id);
-      if (hiddenId && !course.layoutName) continue;
+      if (hiddenId && !course.layoutName && !course.courseName) continue;
       seen.add(key);
       rows.push(course);
     }
@@ -1861,8 +1862,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             className="w-full min-h-[44px] rounded-2xl px-3 py-2 text-left border border-turn bg-canvas/90 backdrop-blur-md"
           >
             <span className="block text-sm font-bold text-ink truncate">{activeCourse.name}</span>
-            <span className="block text-[11px] text-muted truncate tabular-nums">
-              {[explicitPlace(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}
+            <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+              <span className="truncate tabular-nums">{[explicitPlace(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}</span>
+              {isMultiCourseFacility(activeCourse) ? <MultiCoursePill /> : null}
             </span>
           </button>
 
@@ -3006,9 +3008,13 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
               className="mt-1 w-full min-h-[44px] rounded-xl border px-3 text-sm"
               style={fieldStyle}
             >
-              {(courses || []).map((course) => (
-                <option key={course.id} value={course.id}>{course.name}</option>
-              ))}
+              {(courses || []).map((course) => {
+                const place = courseCityState(course);
+                const multi = isMultiCourseFacility(course) ? ' · Multi-Course Facility' : '';
+                return (
+                  <option key={course.id} value={course.id}>{course.name}{place ? ` · ${place}` : ''}{multi}</option>
+                );
+              })}
             </select>
           </label>
           <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>

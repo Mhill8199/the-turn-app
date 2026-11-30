@@ -1009,34 +1009,164 @@ async function fillCoursePlaces(courses) {
   return courses;
 }
 
+function combinedCourseTitle(clubName, courseName) {
+  const club = String(clubName || '').trim();
+  const course = String(courseName || '').trim();
+  if (!course || !club) return club || course;
+  if (club.toLowerCase() === course.toLowerCase()) return club;
+  if (course.toLowerCase().startsWith(club.toLowerCase())) return course;
+  return `${club} — ${course}`;
+}
+
+function normalizeIdentity(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+export function courseSearchKey(course) {
+  const display = String(course?.name || '').trim();
+  const pieces = display.split(/\s+[—–]\s+/);
+  const club = String(course?.clubName || course?.facilityName || (pieces.length > 1 ? pieces[0] : display)).trim();
+  let layout = String(course?.courseName || '').trim();
+  if (!layout) {
+    const named = String(course?.layoutName || '').trim();
+    const namedKey = named.toLowerCase();
+    if (named && namedKey !== club.toLowerCase() && namedKey !== display.toLowerCase()) layout = named;
+    else if (pieces.length > 1) layout = pieces.slice(1).join(' ');
+  }
+  return `${normalizeIdentity(club)}::${normalizeIdentity(layout)}`;
+}
+
+function geoPair(row) {
+  const coords = row?.coordinates;
+  if (Array.isArray(coords) && coords.length >= 2 && !Array.isArray(coords[0])) {
+    const pair = toLngLat(coords[0], coords[1]);
+    if (pair) return pair;
+  }
+  const lat = finite(row?.lat ?? row?.latitude);
+  const lon = finite(row?.lon ?? row?.lng ?? row?.longitude);
+  if (lat != null && lon != null) return [lon, lat];
+  return null;
+}
+
+function nestedLayouts(row) {
+  const found = [];
+  for (const key of ['courses', 'Courses', 'layouts', 'Layouts', 'courseList']) {
+    if (!Array.isArray(row?.[key])) continue;
+    for (const item of row[key]) {
+      if (item && typeof item === 'object') found.push(item);
+    }
+  }
+  return found;
+}
+
+function flattenGolfIntelRows(rows) {
+  const flat = [];
+  for (const row of rows || []) {
+    const subs = nestedLayouts(row);
+    if (subs.length > 1) {
+      const clubName = String(row.club_name || row.clubName || row.facilityName || row.name || '').trim();
+      const clubId = String(row.id || row.publicId || row.publicID || '').trim();
+      for (const sub of subs) {
+        const courseName = String(sub.course_name || sub.courseName || sub.name || '').trim();
+        const subKey = sub.id || sub.course_name || sub.courseName || courseName;
+        const id = `${clubId}_${subKey}`;
+        const coordinates = geoPair(sub) || geoPair(row);
+        flat.push({
+          ...row,
+          ...sub,
+          courses: undefined,
+          Courses: undefined,
+          layouts: undefined,
+          Layouts: undefined,
+          courseList: undefined,
+          id,
+          publicId: String(sub.publicId || row.publicId || row.publicID || clubId).trim(),
+          courseId: id,
+          course_id: id,
+          clubName,
+          courseName,
+          layoutName: courseName,
+          facilityName: clubName,
+          name: combinedCourseTitle(clubName, courseName) || clubName || courseName,
+          multiCourse: true,
+          layoutCount: subs.length,
+          city: sub.city || row.city || '',
+          state: sub.state || row.state || '',
+          country: sub.country || row.country || '',
+          tees: sub.tees,
+          holes: sub.holes,
+          par: sub.par ?? sub.totalPar ?? null,
+          rating: sub.rating ?? sub.courseRating ?? sub.course_rating ?? null,
+          slope: sub.slope ?? sub.slopeRating ?? sub.slope_rating ?? null,
+          coordinates: coordinates || undefined,
+          lat: coordinates ? coordinates[1] : (sub.lat ?? row.lat),
+          lon: coordinates ? coordinates[0] : (sub.lon ?? sub.lng ?? row.lon ?? row.lng),
+        });
+      }
+      continue;
+    }
+    flat.push(row);
+  }
+  return flat;
+}
+
+function dedupeSearchHits(courses) {
+  const rows = [];
+  const seen = new Set();
+  for (const course of courses || []) {
+    if (!course?.name) continue;
+    const key = courseSearchKey(course);
+    if (!key || key === '::' || seen.has(key)) continue;
+    seen.add(key);
+    rows.push(course);
+  }
+  return rows;
+}
+
 function catalogCourse(row) {
   const publicId = String(row?.publicId || '').trim();
-  const name = String(row?.name || '').trim();
+  const clubName = String(row?.clubName || row?.facilityName || row?.club_name || '').trim();
+  const courseName = String(row?.courseName || row?.course_name || '').trim();
+  const incoming = String(row?.name || '').trim();
+  const name = incoming || combinedCourseTitle(clubName, courseName);
   if (!publicId || !name) return null;
-  const lat = finite(row.lat);
-  const lon = finite(row.lon);
-  const distanceMiles = finite(row.distanceMiles);
-  const distanceKm = finite(row.distanceKm);
   const place = coursePlace(row);
-  const courseId = String(row?.courseId || row?.course_id || publicId).trim();
-  const layoutName = String(row?.layoutName || '').trim();
+  const coordinates = geoPair(row);
+  const lat = coordinates ? coordinates[1] : finite(row.lat);
+  const lon = coordinates ? coordinates[0] : finite(row.lon ?? row.lng);
+  const courseId = String(row?.id || row?.courseId || row?.course_id || publicId).trim();
+  const layoutCount = Number(row?.layoutCount);
+  const multiCourse = row?.multiCourse === true || (Number.isFinite(layoutCount) && layoutCount >= 2);
+  const layoutName = courseName;
+  const needsTitle = layoutName
+    && clubName
+    && layoutName.toLowerCase() !== clubName.toLowerCase()
+    && !name.toLowerCase().includes(layoutName.toLowerCase());
   return {
-    id: `gi-${courseId}${layoutName ? `-${layoutName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}`,
+    id: courseId.startsWith('gi-') ? courseId : (String(row?.id || '').includes('_') ? courseId : `gi-${courseId}`),
     publicId,
     course_id: courseId,
     golf_intel_id: publicId,
+    clubName: clubName || undefined,
+    courseName: courseName || undefined,
+    facilityName: clubName || undefined,
     layoutName,
-    name: layoutName && name && !name.toLowerCase().includes(layoutName.toLowerCase())
-      ? `${name} — ${layoutName}`
-      : name,
+    name: needsTitle ? `${name} — ${layoutName}` : name,
+    multiCourse: multiCourse || undefined,
+    layoutCount: multiCourse && Number.isFinite(layoutCount) ? layoutCount : undefined,
+    tees: Array.isArray(row?.tees) ? row.tees : undefined,
+    holes: Array.isArray(row?.holes) ? row.holes : undefined,
+    par: finite(row?.par) ?? undefined,
+    rating: finite(row?.rating) ?? undefined,
+    slope: finite(row?.slope) ?? undefined,
     city: place.city,
     state: place.state,
     country: row.country || '',
     lat: lat ?? undefined,
     lon: lon ?? undefined,
-    coordinates: lat != null && lon != null ? [lon, lat] : undefined,
-    distanceMiles: distanceMiles ?? undefined,
-    distanceKm: distanceKm ?? undefined,
+    coordinates: coordinates || (lat != null && lon != null ? [lon, lat] : undefined),
+    distanceMiles: finite(row.distanceMiles) ?? undefined,
+    distanceKm: finite(row.distanceKm) ?? undefined,
     source: 'golf-intel',
   };
 }
@@ -1055,8 +1185,8 @@ export async function searchGolfCourses(query, { signal, userLat, userLon } = {}
   try {
     const data = await invokeProxy(body);
     if (signal?.aborted) throw abortError();
-    const rows = Array.isArray(data?.courses) ? data.courses : [];
-    return fillCoursePlaces(rows.map(catalogCourse).filter(Boolean));
+    const rows = flattenGolfIntelRows(Array.isArray(data?.courses) ? data.courses : []);
+    return dedupeSearchHits(await fillCoursePlaces(rows.map(catalogCourse).filter(Boolean)));
   } catch (error) {
     if (signal?.aborted || error?.name === 'AbortError') throw error;
     return searchCoursesByName(trimmed, { signal });

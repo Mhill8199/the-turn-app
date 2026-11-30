@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, LocateFixed, X } from 'lucide-react';
-import CourseSearchField from './CourseSearchField';
+import CourseSearchField, { MultiCoursePill, isMultiCourseFacility } from './CourseSearchField';
 import { fetchCoursesNear, placeLabel } from '../utils/globalCourseCatalog';
 import { hydrateGolfCourse } from '../utils/courseGeometryService';
 
@@ -261,7 +261,10 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
                   className={`min-h-[44px] w-full rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-turn bg-turn/10' : 'border-line bg-card'}`}
                 >
                   <span className="block truncate text-sm font-semibold">{row.name}</span>
-                  <span className="mt-0.5 block text-[11px] text-muted">{where}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                    <span>{where}</span>
+                    {isMultiCourseFacility(row) ? <MultiCoursePill /> : null}
+                  </span>
                 </button>
               );
             })}
@@ -269,7 +272,10 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
           {course?.name ? (
             <p className="text-sm text-muted">
               <span className="font-semibold text-ink">{course.name}</span>
-              <span className="mt-0.5 block text-xs">{cityState}</span>
+              <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
+                <span>{cityState}</span>
+                {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+              </span>
             </p>
           ) : null}
         </section>

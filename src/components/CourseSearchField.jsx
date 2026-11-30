@@ -14,6 +14,26 @@ function distanceLabel(course) {
   return `${miles.toFixed(1)} mi`;
 }
 
+export function courseCityState(course) {
+  const city = String(course?.city || '').trim();
+  const state = String(course?.state || '').trim();
+  if (city && state && city.toLowerCase().includes(state.toLowerCase())) return city;
+  return [city, state].filter(Boolean).join(', ');
+}
+
+export function isMultiCourseFacility(course) {
+  const count = Number(course?.layoutCount);
+  return course?.multiCourse === true || (Number.isFinite(count) && count >= 2);
+}
+
+export function MultiCoursePill() {
+  return (
+    <span className="rounded-full border border-line px-1.5 py-0.5 text-[10px] font-medium text-muted">
+      Multi-Course Facility
+    </span>
+  );
+}
+
 export default function CourseSearchField({
   selected = null,
   onSelect,
@@ -112,7 +132,7 @@ export default function CourseSearchField({
             <p className="px-2 py-3 text-sm text-muted">No courses match that search.</p>
           ) : results.map((course, index) => {
             const homeRow = isSavedHome(course, home);
-            const place = [course.city, course.state].filter(Boolean).join(', ') || 'Location pending';
+            const place = courseCityState(course) || 'Location pending';
             const distance = distanceLabel(course);
             return (
               <div key={courseKey(course, index)} className="flex items-center gap-2 rounded-2xl px-2 py-1">
@@ -133,6 +153,7 @@ export default function CourseSearchField({
                   <span className="block truncate text-sm font-semibold text-ink">{course.name}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
                     <span>{place}</span>
+                    {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
                     {distance ? (
                       <span className="rounded-full bg-turn/15 px-2 py-0.5 font-semibold text-turn">{distance}</span>
                     ) : null}

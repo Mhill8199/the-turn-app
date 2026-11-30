@@ -103,9 +103,20 @@ interface GeoPlace {
 interface Club extends GeoPlace {
   publicId: string;
   name: string;
+  id?: string;
   courseId?: string;
   layoutName?: string;
   facilityName?: string;
+  clubName?: string;
+  courseName?: string;
+  multiCourse?: boolean;
+  layoutCount?: number;
+  tees?: unknown[];
+  holes?: unknown[];
+  par?: number | null;
+  rating?: number | null;
+  slope?: number | null;
+  coordinates?: LngLat | null;
   distanceMiles?: number | null;
   distanceKm?: number | null;
 }
@@ -433,7 +444,15 @@ function searchRows(payload: unknown): JsonRecord[] {
 }
 
 function layoutNameOf(row: JsonRecord): string {
-  return text(row.layoutName, row.courseName, row.courseTitle, row.name, row.Name);
+  return text(row.course_name, row.courseName, row.layoutName, row.courseTitle, row.name, row.Name);
+}
+
+function normalizeIdentity(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function searchDedupeKey(clubName: string, courseName: string): string {
+  return `${normalizeIdentity(clubName)}::${normalizeIdentity(courseName)}`;
 }
 
 function courseIdOf(row: JsonRecord): string {
@@ -452,24 +471,35 @@ function nestedCourseRows(row: JsonRecord): JsonRecord[] {
   return found;
 }
 
-function facilityTitle(name: string): string {
-  const trimmed = name.trim();
-  const parts = trimmed.split(/\s+at\s+/i);
-  if (parts.length > 1 && parts[parts.length - 1].trim()) return parts[parts.length - 1].trim();
-  return trimmed;
-}
-
 function courseDisplayName(facilityName: string, courseName: string): string {
   const facility = facilityName.trim();
   const course = courseName.trim();
-  if (!course) return facility;
-  if (!facility) return course;
-  if (facility.toLowerCase() === course.toLowerCase()) return course;
+  if (!course || !facility) return facility || course;
+  if (facility.toLowerCase() === course.toLowerCase()) return facility;
   if (course.toLowerCase().startsWith(facility.toLowerCase())) return course;
-  const title = facilityTitle(facility);
-  if (!title || title.toLowerCase() === course.toLowerCase()) return course;
-  if (course.toLowerCase().includes(title.toLowerCase())) return course;
-  return `${title} — ${course}`;
+  return `${facility} — ${course}`;
+}
+
+function coordinatesOf(row: JsonRecord): LngLat | null {
+  const direct = row.coordinates ?? row.lngLat ?? row.center;
+  if (Array.isArray(direct) && direct.length >= 2 && typeof direct[0] !== 'object') {
+    return toLngLat(direct[0], direct[1]);
+  }
+  const lat = num(row.lat ?? row.latitude ?? row.Latitude);
+  const lon = num(row.lon ?? row.lng ?? row.longitude ?? row.Longitude);
+  if (lat == null || lon == null) return null;
+  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) return null;
+  return [lon, lat];
+}
+
+function layoutMetrics(course: JsonRecord) {
+  const tees = Array.isArray(course.tees) ? course.tees : undefined;
+  const holes = Array.isArray(course.holes) ? course.holes : undefined;
+  const par = num(course.par ?? course.totalPar ?? course.parTotal);
+  const rating = num(course.rating ?? course.courseRating ?? course.course_rating);
+  const slope = num(course.slope ?? course.slopeRating ?? course.slope_rating);
+  const coordinates = coordinatesOf(course);
+  return { tees, holes, par, rating, slope, coordinates };
 }
 
 function placePatch(row: JsonRecord): Partial<GeoPlace> {
@@ -492,53 +522,87 @@ function clubsFromSearch(payload: unknown): Club[] {
   const clubs: Club[] = [];
   const seen = new Set<string>();
   const push = (club: Club) => {
-    const id = text(club.courseId, club.publicId);
-    const layout = text(club.layoutName, club.name).toLowerCase();
-    const key = `${id.toLowerCase()}|${layout}`;
-    if (!id || !club.name || !layout || seen.has(key)) return;
+    const key = searchDedupeKey(text(club.clubName, club.facilityName), text(club.courseName, club.layoutName));
+    if (!club.name || key === '::' || seen.has(key)) return;
     seen.add(key);
     clubs.push(club);
   };
   for (const row of searchRows(payload)) {
     const facility = asRecord(row.facility) || asRecord(row.Facility);
-    const facilityId = text(row.publicId, row.publicID, row.PublicId, facility?.publicId, facility?.PublicId);
-    const facilityName = text(row.facilityName, row.clubName, facility?.name, facility?.Name, row.fullName, row.name, row.Name);
+    const facilityId = text(row.publicId, row.publicID, row.PublicId, facility?.publicId, facility?.PublicId, row.id, row.Id);
+    const clubName = text(row.club_name, row.clubName, row.facilityName, facility?.name, facility?.Name, row.name, row.Name);
     const parentPlace = locationOf(row);
-    const subs = nestedCourseRows(row).filter((course) => layoutNameOf(course));
-    const distinctLayouts = new Set(subs.map((course) => layoutNameOf(course).toLowerCase()));
-    if (subs.length > 0 && (distinctLayouts.size > 1 || (distinctLayouts.size === 1 && !distinctLayouts.has(facilityName.toLowerCase())))) {
+    const subs = nestedCourseRows(row);
+    if (subs.length > 1) {
+      const clubId = text(row.id, row.Id, facilityId);
       for (const course of subs) {
-        const layout = layoutNameOf(course);
-        const courseId = courseIdOf(course) || facilityId;
-        const ownPublic = text(course.publicId, course.publicID, course.PublicId);
+        const courseName = text(course.course_name, course.courseName, course.name, course.Name);
+        const subKey = text(course.id, course.Id) || text(course.course_name, course.courseName, courseName);
+        const composite = `${clubId}_${subKey}`;
         const patch = placePatch(course);
+        const metrics = layoutMetrics(course);
+        const lat = metrics.coordinates ? metrics.coordinates[1] : (patch.lat ?? parentPlace.lat);
+        const lon = metrics.coordinates ? metrics.coordinates[0] : (patch.lon ?? parentPlace.lon);
         push({
-          publicId: ownPublic || facilityId,
-          courseId,
-          layoutName: layout,
-          facilityName,
-          name: courseDisplayName(facilityName, layout),
+          id: composite,
+          publicId: text(course.publicId, course.publicID, course.PublicId) || facilityId,
+          courseId: composite,
+          layoutName: courseName,
+          facilityName: clubName,
+          clubName,
+          courseName,
+          name: courseDisplayName(clubName, courseName),
+          multiCourse: true,
+          layoutCount: subs.length,
           ...parentPlace,
           ...patch,
           city: patch.city || parentPlace.city,
           state: patch.state || parentPlace.state,
           country: parentPlace.country,
-          lat: patch.lat ?? parentPlace.lat,
-          lon: patch.lon ?? parentPlace.lon,
+          lat,
+          lon,
+          tees: metrics.tees,
+          holes: metrics.holes,
+          par: metrics.par,
+          rating: metrics.rating,
+          slope: metrics.slope,
+          coordinates: metrics.coordinates || (lat != null && lon != null ? [lon, lat] : null),
         });
       }
       continue;
     }
-    const name = text(row.name, row.Name, row.courseName, row.clubName, row.fullName, row.facilityName, facility?.name, facility?.Name);
-    const courseId = courseIdOf(row) || facilityId;
+    const only = subs.length === 1 ? subs[0] : null;
+    const courseName = text(only?.course_name, only?.courseName, row.course_name, row.courseName);
+    const name = courseDisplayName(clubName, courseName)
+      || text(row.name, row.Name, row.courseName, row.clubName, row.fullName, row.facilityName, facility?.name, facility?.Name);
+    const courseId = courseIdOf(only || row) || facilityId;
     if (!facilityId || !name) continue;
+    const metrics = layoutMetrics(only || row);
+    const patch = only ? placePatch(only) : {};
+    const lat = metrics.coordinates ? metrics.coordinates[1] : (patch.lat ?? parentPlace.lat);
+    const lon = metrics.coordinates ? metrics.coordinates[0] : (patch.lon ?? parentPlace.lon);
     push({
+      id: courseId,
       publicId: facilityId,
       courseId,
-      layoutName: layoutNameOf(row) || name,
-      facilityName,
+      layoutName: courseName,
+      facilityName: clubName,
+      clubName,
+      courseName,
       name,
       ...parentPlace,
+      ...patch,
+      city: patch.city || parentPlace.city,
+      state: patch.state || parentPlace.state,
+      country: parentPlace.country,
+      lat,
+      lon,
+      tees: metrics.tees,
+      holes: metrics.holes,
+      par: metrics.par,
+      rating: metrics.rating,
+      slope: metrics.slope,
+      coordinates: metrics.coordinates || (lat != null && lon != null ? [lon, lat] : null),
     });
   }
   return clubs;

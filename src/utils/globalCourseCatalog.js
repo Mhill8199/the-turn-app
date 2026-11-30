@@ -198,14 +198,22 @@ function mergeCourseRecords(primary, incoming) {
   });
 }
 
+export function courseSearchKey(course) {
+  const display = String(course?.name || '').trim();
+  const pieces = display.split(/\s+[—–]\s+/);
+  const club = String(course?.clubName || course?.facilityName || (pieces.length > 1 ? pieces[0] : display)).trim();
+  let layout = String(course?.courseName || '').trim();
+  if (!layout) {
+    const named = String(course?.layoutName || '').trim();
+    const namedKey = named.toLowerCase();
+    if (named && namedKey !== club.toLowerCase() && namedKey !== display.toLowerCase()) layout = named;
+    else if (pieces.length > 1) layout = pieces.slice(1).join(' ');
+  }
+  return `${normalizeCourseName(club)}::${normalizeCourseName(layout)}`;
+}
+
 function courseDedupeKey(course) {
-  const id = String(
-    course?.course_id || course?.courseId || course?.golf_intel_id || course?.publicId || course?.osmId || course?.id || ''
-  ).trim().toLowerCase();
-  const layout = normalizeCourseName(course?.layoutName || course?.name || '');
-  if (id && layout) return `${id}|${layout}`;
-  if (id) return id;
-  return layout ? `layout|${layout}` : '';
+  return courseSearchKey(course);
 }
 
 export function dedupeCourses(courses) {
@@ -705,16 +713,8 @@ function keepDistinctSearchHits(courses) {
   const seen = new Set();
   for (const course of courses || []) {
     if (!course?.name) continue;
-    const lat = Number(course.lat);
-    const lon = Number(course.lon);
-    const key = course.publicId
-      ? `p:${course.publicId}`
-      : (course.osmId
-        ? `o:${course.osmId}`
-        : (course.id
-          ? `id:${course.id}|${Number.isFinite(lat) ? lat.toFixed(4) : ''}|${Number.isFinite(lon) ? lon.toFixed(4) : ''}`
-          : `row:${rows.length}`));
-    if (seen.has(key)) continue;
+    const key = courseDedupeKey(course) || `row:${rows.length}`;
+    if (key === '::' || seen.has(key)) continue;
     seen.add(key);
     rows.push(course);
   }

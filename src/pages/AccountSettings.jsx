@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import DeleteAccountSection from '../components/DeleteAccountSection';
-import { indexLabel, resolveVerification } from '../components/VerificationBadge';
+import { indexLabel } from '../components/VerificationBadge';
 import { COMPLETED_ROUNDS_EVENT, readLocalCompletedRounds } from '../utils/completedRounds';
-import { localTurnGpsIndex, lookupHandicap, validGhinNumber } from '../utils/ghinSync';
+import { localTurnGpsIndex } from '../utils/ghinSync';
 import { LanguageSelector, useLanguage } from '../i18n/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { FOURS_DIVISIONS, normalizeDivision } from '../utils/matchmaking';
 import { useUnits } from '../utils/distanceUnits';
 import { hasProAccess } from '../utils/entitlements';
+import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
 
 const EM = '\u2014';
@@ -191,10 +192,6 @@ export default function AccountSettings({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [home, setHome] = useState(homeCourse ?? null);
-  const [ghinNumber, setGhinNumber] = useState(String(safeProfile?.ghin_number || ''));
-  const [ghinConsent, setGhinConsent] = useState(safeProfile?.ghin_consent_granted === true);
-  const [ghinNotice, setGhinNotice] = useState('');
-  const [syncing, setSyncing] = useState(false);
   const [roundsPlayed, setRoundsPlayed] = useState(() => countLoggedRounds());
 
   useEffect(() => {
@@ -214,11 +211,6 @@ export default function AccountSettings({
   useEffect(() => {
     setHome(homeCourse ?? null);
   }, [homeKey, homeCourse]);
-
-  useEffect(() => {
-    setGhinNumber(String(safeProfile?.ghin_number || ''));
-    setGhinConsent(safeProfile?.ghin_consent_granted === true);
-  }, [safeProfile?.ghin_number, safeProfile?.ghin_consent_granted]);
 
   useEffect(() => {
     const sync = () => setRoundsPlayed(countLoggedRounds());
@@ -486,7 +478,10 @@ export default function AccountSettings({
       <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
         <h2 className="text-sm font-semibold text-turn">Home Course</h2>
         <p className="text-sm text-ink">{homeLabel}</p>
-        <p className="text-xs text-muted">{[home?.city, home?.state].filter(Boolean).join(', ')}</p>
+        <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+          <span>{courseCityState(home)}</span>
+          {isMultiCourseFacility(home) ? <MultiCoursePill /> : null}
+        </p>
         <button
           type="button"
           onClick={() => onOpenCourses?.()}

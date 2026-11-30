@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import CourseSearchField from './CourseSearchField';
+import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from './CourseSearchField';
 import { useHomeCourse } from '../utils/homeCourse';
 
 export default function RoundStart({ onConfirm }) {
@@ -26,6 +26,12 @@ export default function RoundStart({ onConfirm }) {
           onPlay={(course) => onConfirm?.(course)}
           placeholder="Select a Golf Course..."
         />
+        {selected?.name ? (
+          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+            <span>{courseCityState(selected)}</span>
+            {isMultiCourseFacility(selected) ? <MultiCoursePill /> : null}
+          </p>
+        ) : null}
         <button
           id="round-course"
           type="button"

@@ -4,6 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { STARTER_COURSES, fetchCoursesNear, sortByDistance } from '../utils/globalCourseCatalog';
 import { searchGolfCourses } from '../utils/courseGeometryService';
+import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import { isSavedHome, readHomeCourse, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
 import ScheduleRoundSheet from '../components/ScheduleRoundSheet';
 
@@ -338,7 +339,7 @@ export default function CoursesHub({
               {busy ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
             </div>
           ) : browseRows.map((course, index) => {
-            const place = [course.city, course.state].filter(Boolean).join(', ') || placeOf?.(course) || '';
+            const place = courseCityState(course) || placeOf?.(course) || '';
             const presetMiles = Number(course.distanceMiles);
             const distance = distanceOf?.(course) || (Number.isFinite(presetMiles) ? `${presetMiles.toFixed(1)} mi` : '');
             const holes = holesOf?.(course);
@@ -352,6 +353,7 @@ export default function CoursesHub({
                   <h2 className="text-sm font-semibold leading-snug">{course.name}</h2>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
                     {place ? <span className="text-[11px] text-muted">{place}</span> : null}
+                    {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
                     {distance ? (
                       <span className="num-display rounded-full bg-turn/15 px-2 py-0.5 text-[10px] font-semibold text-turn">{distance}</span>
                     ) : null}
@@ -394,7 +396,8 @@ export default function CoursesHub({
               <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-turn bg-card/95 p-3 backdrop-blur-xl">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-turn">Your Passport</div>
                 <h3 className="mt-1 truncate text-sm font-semibold">{course.name}</h3>
-                <p className="text-[11px] text-muted">{course.place || EM}</p>
+                <p className="text-[11px] text-muted">{course.place || courseCityState(course) || EM}</p>
+                {isMultiCourseFacility(course) ? <div className="mt-1"><MultiCoursePill /></div> : null}
                 <p className="num-display mt-1 text-xs text-muted">{course.holes} holes logged</p>
               </article>
             ))}
@@ -403,7 +406,10 @@ export default function CoursesHub({
               {turf ? (
                 <>
                   <h3 className="mt-1 truncate text-sm font-semibold">{turf.name}</h3>
-                  <p className="text-[11px] text-muted">{[turf.city, turf.state].filter(Boolean).join(', ') || EM}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                    <span>{courseCityState(turf) || EM}</span>
+                    {isMultiCourseFacility(turf) ? <MultiCoursePill /> : null}
+                  </p>
                   {!savedHome && passport.mostPlayed ? (
                     <p className="mt-1 text-[10px] text-muted">Most played</p>
                   ) : null}

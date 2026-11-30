@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import CourseSearchField from './CourseSearchField';
+import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from './CourseSearchField';
 import { useAuth } from '../context/AuthContext';
 import { randomizeFit } from '../utils/fitRandomizer';
 import {
@@ -114,7 +114,10 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
         </div>
         <CourseSearchField selected={course} onSelect={setCourse} placeholder="Select a Golf Course..." />
         {course ? (
-          <p className="text-xs text-muted">{[course.city, course.state].filter(Boolean).join(', ')}</p>
+          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+            <span>{courseCityState(course)}</span>
+            {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+          </p>
         ) : null}
         <label className="block text-xs text-muted">
           Date

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import CourseSearchField from '../components/CourseSearchField';
+import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import ScheduleRoundSheet from '../components/ScheduleRoundSheet';
 import FoursomeSwipeDeck from '../components/FoursomeSwipeDeck';
 import { useAuth } from '../context/AuthContext';
@@ -422,9 +422,12 @@ export default function FoursomeHub({ onLaunchRound }) {
         placeholder="Search any golf course worldwide..."
       />
       {course ? (
-        <p className="text-sm tabular-nums text-muted">
-          {[course.city, course.state].filter(Boolean).join(', ') || 'Location pending'}
-          {Number.isFinite(courseMiles) ? ` · ${courseMiles.toFixed(1)} mi` : ''}
+        <p className="flex flex-wrap items-center gap-1 text-sm tabular-nums text-muted">
+          <span>
+            {courseCityState(course) || 'Location pending'}
+            {Number.isFinite(courseMiles) ? ` · ${courseMiles.toFixed(1)} mi` : ''}
+          </span>
+          {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
         </p>
       ) : (
         <p className="text-sm text-muted">{gpsNote || 'Search above to lock one course.'}</p>
