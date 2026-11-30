@@ -1413,6 +1413,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         onViewChange={setHoleView}
         onStrategyChange={setStrategyOpen}
       >
+        <div className="fixed inset-0 h-[100dvh] w-screen bg-[#0B0D0C]">
         <SatelliteHoleMap
           fill
           isRoundActive
@@ -1452,6 +1453,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
             });
           }}
         />
+        </div>
       </ActiveRoundFocus>
       {scorecardDrawerOpen ? (
         <div className="fixed inset-0 z-[80] flex items-end bg-black/70" onClick={() => setScorecardDrawerOpen(false)}>

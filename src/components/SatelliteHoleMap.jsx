@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import * as mapboxglNamespace from 'mapbox-gl';
+import 'mapbox-gl/dist/mapbox-gl.css';
 import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
-import { rewriteCachedTileRequest } from '../utils/tripQueue';
 import { fetchGreenSlope } from '../utils/courseGeometryService';
+
+const mapboxgl = mapboxglNamespace.default?.Map ? mapboxglNamespace.default : mapboxglNamespace;
 
 /**
  * Mapbox satellite-streets-v12 only when VITE_MAPBOX_TOKEN is set.
@@ -21,7 +22,7 @@ const STORE_NAME = 'courses';
 const MAP_FALLBACK = { lat: 39.5, lon: -98.5 };
 const HOLE_FIT_PADDING = { top: 115, bottom: 130, left: 24, right: 96 };
 
-const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN?.trim() || '';
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
 function mapboxStyleUrl(token) {
   return `${MAPBOX_STYLE}?access_token=${token}`;
@@ -29,9 +30,9 @@ function mapboxStyleUrl(token) {
 
 /** Official Mapbox RTL plugin, lazy. A second call throws; never block map startup. */
 function installMapboxRtlPlugin() {
-  if (typeof maplibregl.setRTLTextPlugin !== 'function') return;
+  if (typeof mapboxgl.setRTLTextPlugin !== 'function') return;
   try {
-    const pending = maplibregl.setRTLTextPlugin(MAPBOX_RTL_PLUGIN, true);
+    const pending = mapboxgl.setRTLTextPlugin(MAPBOX_RTL_PLUGIN, true);
     if (pending && typeof pending.catch === 'function') pending.catch(() => {});
   } catch {
     // Ignore a second-call error. Plugin failure must not block the map.
@@ -110,6 +111,30 @@ function resolveCenter(center, hole, lat, lon) {
     validPoint({ lat, lon }) ||
     MAP_FALLBACK
   );
+}
+
+function openingCenter(courseCenter, geometry, anchorPoint) {
+  const course = validPoint(courseCenter);
+  if (course) return [course.lon, course.lat];
+  const holes = Array.isArray(geometry?.holes) ? geometry.holes : [];
+  const hole1 = holes.find((hole) => Number(hole.number) === 1) || holes[0];
+  const tee = finiteLngLat(hole1?.teeCenter) || finiteLngLat(hole1?.tee);
+  if (tee) return tee;
+  const anchor = validPoint(anchorPoint);
+  if (!anchor) return null;
+  if (anchor.lat === MAP_FALLBACK.lat && anchor.lon === MAP_FALLBACK.lon) return null;
+  return [anchor.lon, anchor.lat];
+}
+
+function mapStatusText(error) {
+  const raw = String(error?.message || error || 'Map could not load');
+  return raw
+    .replace(/pk\.[A-Za-z0-9._-]+/g, '')
+    .replace(/sk\.[A-Za-z0-9._-]+/g, '')
+    .replace(/access_token=[^&\s]+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180) || 'Map could not load';
 }
 
 function pointKey(point) {
@@ -842,7 +867,7 @@ function extendHoleBounds(bounds, node, state) {
 function frameHoleGeometry(hole) {
   if (!hole) return null;
   const state = { count: 0 };
-  const bounds = new maplibregl.LngLatBounds();
+  const bounds = new mapboxgl.LngLatBounds();
   const tee = finiteLngLat(hole.teeCenter) || finiteLngLat(hole.tee);
   const green = finiteLngLat(hole.greenCenter) || finiteLngLat(hole.green);
   if (tee) {
@@ -879,7 +904,7 @@ function frameHoleGeometry(hole) {
     north += 0.0003;
   }
   const bearing = tee && green ? computeTeeToGreenBearing(tee, green) : 0;
-  return { bounds: new maplibregl.LngLatBounds([west, south], [east, north]), bearing };
+  return { bounds: new mapboxgl.LngLatBounds([west, south], [east, north]), bearing };
 }
 
 function pushGeoRings(rings, node) {
@@ -1000,10 +1025,21 @@ export default function SatelliteHoleMap({
   const [lockedEnds, setLockedEnds] = useState({});
   const [slopeImageUrl, setSlopeImageUrl] = useState('');
 
-  const mapElRef = useRef(null);
+  const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
+  const centerRef = useRef(center);
+  centerRef.current = center;
+  const coursePoint = validPoint(center);
+  const holeOneList = Array.isArray(geometry?.holes) ? geometry.holes : [];
+  const holeOne = holeOneList.find((item) => Number(item.number) === 1) || holeOneList[0];
+  const holeOneTee = finiteLngLat(holeOne?.teeCenter) || finiteLngLat(holeOne?.tee);
+  const openCenterKey = coursePoint
+    ? `${coursePoint.lon.toFixed(5)},${coursePoint.lat.toFixed(5)}`
+    : (holeOneTee ? `${holeOneTee[0].toFixed(5)},${holeOneTee[1].toFixed(5)}` : '');
   const lastFramedHoleKeyRef = useRef('');
   const framedVectorRef = useRef('');
   const aimRef = useRef('');
@@ -1179,7 +1215,7 @@ export default function SatelliteHoleMap({
   }, [viewMode, geometry?.publicId, layoutHole?.holeId, holeNum]);
 
   useLayoutEffect(() => {
-    const el = mapElRef.current;
+    const el = mapContainerRef.current;
     if (!el) return undefined;
     const measure = () => {
       const rect = el.getBoundingClientRect();
@@ -1208,52 +1244,46 @@ export default function SatelliteHoleMap({
   }, [holeNum, viewMode, fullscreen, mapReady, size.width, size.height]);
 
   useEffect(() => {
-    if (!mapboxToken) return undefined;
-    const container = mapElRef.current;
-    if (!container) return undefined;
+    if (!MAPBOX_TOKEN || mapRef.current) return undefined;
+    const container = mapContainerRef.current;
+    if (!container || container.clientWidth < 2 || container.clientHeight < 2) return undefined;
+    const centerPoint = openingCenter(centerRef.current, geometryRef.current, anchorRef.current);
+    if (!centerPoint) return undefined;
     let map;
     let cancelled = false;
+    let resizeTimer = 0;
+    mapboxgl.accessToken = MAPBOX_TOKEN;
     installMapboxRtlPlugin();
-
-    const start = anchorRef.current || MAP_FALLBACK;
-    map = new maplibregl.Map({
-        container,
-        style: mapboxStyleUrl(mapboxToken),
-        center: [start.lon, start.lat],
-        zoom: 16,
-        bearing: 0,
+    try {
+      map = new mapboxgl.Map({
+        container: mapContainerRef.current,
+        style: 'mapbox://styles/mapbox/satellite-streets-v12',
+        center: centerPoint,
+        zoom: 16.5,
         pitch: 0,
-        maxPitch: 0,
-        bearingSnap: 0,
-        minZoom: 12,
-        maxZoom: 22,
-        fadeDuration: 0,
-        attributionControl: { compact: false, customAttribution: '© Mapbox © OpenStreetMap' },
-        transformRequest: (url) => rewriteCachedTileRequest(url).then((cached) => {
-          if (cached) return cached;
-          return { url: rewriteMapboxUrl(url, mapboxToken) };
-        }),
       });
-      mapRef.current = map;
-      map.resize();
-      map.dragRotate?.disable?.();
-      map.touchZoomRotate?.disableRotation?.();
-      map.keyboard?.disableRotation?.();
-      map.on('load', () => {
-        if (cancelled) return;
-        ensureOverlayLayers(map);
-        ensureDispersionLayer(map);
-        syncTourPaint(map);
-        applyBasemapMode(map, modeRef.current === 'schematic', bgRestoreRef.current);
-        safeResize(map);
-        requestAnimationFrame(() => {
-          safeResize(map);
-          requestAnimationFrame(() => safeResize(map));
-        });
-        setMapError('');
-        setMapReady(true);
-        setZoomLabel(String(Math.round(map.getZoom())));
-      });
+    } catch (error) {
+      setMapError(mapStatusText(error));
+      return undefined;
+    }
+    mapRef.current = map;
+    map.dragRotate?.disable?.();
+    map.touchZoomRotate?.disableRotation?.();
+    map.keyboard?.disableRotation?.();
+    map.on('load', () => {
+      if (mapRef.current !== map) return;
+      try { map.resize(); } catch { /* resize can race unmount */ }
+      resizeTimer = window.setTimeout(() => {
+        if (mapRef.current === map) safeResize(map);
+      }, 150);
+      ensureOverlayLayers(map);
+      ensureDispersionLayer(map);
+      syncTourPaint(map);
+      applyBasemapMode(map, modeRef.current === 'schematic', bgRestoreRef.current);
+      setMapError('');
+      setMapReady(true);
+      setZoomLabel(String(Math.round(map.getZoom())));
+    });
       map.on('zoom', () => {
         if (!cancelled) setZoomLabel(String(Math.round(map.getZoom())));
       });
@@ -1299,32 +1329,24 @@ export default function SatelliteHoleMap({
         commitPinRef.current(point);
       });
       map.on('error', (event) => {
-        if (cancelled) return;
-        const raw = String(event?.error?.message || 'Map could not load');
-        const safe = raw
-          .replace(/pk\.[A-Za-z0-9._-]+/g, '')
-          .replace(/access_token=[^&\s]+/gi, '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 140) || 'Map could not load';
-        setMapError(safe);
+        if (!mapRef.current) return;
+        setMapError(mapStatusText(event?.error || event));
       });
+  }, [size.width, size.height, openCenterKey]);
 
-    return () => {
-      cancelled = true;
-      setMapReady(false);
-      map?.remove();
-      if (mapRef.current === map) mapRef.current = null;
-    };
+  useEffect(() => () => {
+    const map = mapRef.current;
+    mapRef.current = null;
+    try { map?.remove(); } catch { /* unmount */ }
   }, []);
 
   useEffect(() => {
-    const root = mapElRef.current;
+    const root = mapContainerRef.current;
     if (!root) return;
-    root.querySelectorAll('.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right').forEach((el) => {
+    root.querySelectorAll('.mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right').forEach((el) => {
       el.style.bottom = fullscreen ? '5.5rem' : '0px';
     });
-    root.querySelectorAll('.maplibregl-ctrl-attrib').forEach((el) => {
+    root.querySelectorAll('.mapboxgl-ctrl-attrib').forEach((el) => {
       el.style.fontSize = '10px';
       el.style.maxWidth = '70vw';
       el.style.whiteSpace = 'normal';
@@ -1408,7 +1430,7 @@ export default function SatelliteHoleMap({
     }
     safeResize(map);
     try {
-        map.fitBounds(new maplibregl.LngLatBounds([west, south], [east, north]), {
+        map.fitBounds(new mapboxgl.LngLatBounds([west, south], [east, north]), {
         bearing: tee && green ? bearingBetween(tee, green) : 0,
         pitch: 0,
         padding: HOLE_FIT_PADDING,
@@ -1431,7 +1453,7 @@ export default function SatelliteHoleMap({
     };
 
     if (playing.tee) {
-      add(new maplibregl.Marker({
+      add(new mapboxgl.Marker({
         element: markerEl('width:16px;height:16px;border-radius:9999px;background:#10B981;border:2px solid #fff;box-shadow:0 0 0 3px rgba(16,185,129,0.35);pointer-events:none'),
         anchor: 'center',
       }).setLngLat([playing.tee.lon, playing.tee.lat]).addTo(map));
@@ -1444,7 +1466,7 @@ export default function SatelliteHoleMap({
       if (!point) return;
       const el = markerEl('min-width:18px;height:18px;padding:0 3px;border-radius:9999px;background:#0B0D0C;color:#10B981;border:1px solid #10B981;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;pointer-events:none');
       el.textContent = label;
-      add(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([point.lon, point.lat]).addTo(map));
+      add(new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat([point.lon, point.lat]).addTo(map));
     });
     holeFeatures.filter((feature) => feature.kind === 'water').slice(0, 4).forEach((feature) => {
       const ring = feature.rings?.[0];
@@ -1460,7 +1482,7 @@ export default function SatelliteHoleMap({
       }
       const badge = markerEl('pointer-events:none;background:rgba(11,13,12,0.82);color:#38BDF8;border:1px solid #EF4444;border-radius:9999px;padding:1px 6px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap');
       badge.textContent = Number.isFinite(carry) ? formatDistance(carry) : '—';
-      add(new maplibregl.Marker({ element: badge, anchor: 'center' })
+      add(new mapboxgl.Marker({ element: badge, anchor: 'center' })
         .setLngLat([lon / ring.length, lat / ring.length])
         .addTo(map));
     });
@@ -1468,11 +1490,11 @@ export default function SatelliteHoleMap({
       const label = markerEl('pointer-events:none;background:rgba(11,13,12,0.82);color:#10B981;border:1px solid rgba(255,255,255,0.18);border-radius:9999px;padding:2px 8px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap');
       label.textContent = legLabel(metersToYards(haversineMeters(lie, target)), clubs, formatDistance);
       const mid = interpolate(lie, target, 0.5);
-      const clubMarker = add(new maplibregl.Marker({ element: label, anchor: 'bottom', offset: [0, -10] })
+      const clubMarker = add(new mapboxgl.Marker({ element: label, anchor: 'bottom', offset: [0, -10] })
         .setLngLat([mid.lon, mid.lat])
         .addTo(map));
       clubMarkerRef.current = clubMarker;
-      const handle = add(new maplibregl.Marker({
+      const handle = add(new mapboxgl.Marker({
         element: markerEl('width:28px;height:28px;border-radius:9999px;border:2px solid #10B981;background:rgba(16,185,129,0.35);box-shadow:0 0 0 6px rgba(16,185,129,0.18);cursor:grab'),
         anchor: 'center',
         draggable: true,
@@ -1512,7 +1534,7 @@ export default function SatelliteHoleMap({
       const text = markerEl('margin-top:2px;background:#0B0D0C;color:#fff;border-radius:9999px;padding:1px 6px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap');
       if (lie) text.textContent = formatDistance(metersToYards(haversineMeters(lie, pin)));
       wrap.append(flag, text);
-      const flagMarker = add(new maplibregl.Marker({ element: wrap, anchor: 'bottom', draggable: true })
+      const flagMarker = add(new mapboxgl.Marker({ element: wrap, anchor: 'bottom', draggable: true })
         .setLngLat([pin.lon, pin.lat])
         .addTo(map));
       flagMarker.on('drag', () => {
@@ -1534,7 +1556,7 @@ export default function SatelliteHoleMap({
     for (const shot of shots) {
       const el = markerEl('min-width:22px;height:22px;padding:0 4px;border-radius:9999px;background:#D4AF37;color:#0B0D0C;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;border:1px solid #0B0D0C');
       el.textContent = String(shot.n);
-      add(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([shot.lon, shot.lat]).addTo(map));
+      add(new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat([shot.lon, shot.lat]).addTo(map));
     }
 
     return () => {
@@ -1548,7 +1570,7 @@ export default function SatelliteHoleMap({
     const map = mapRef.current;
     if (!mapReady || !map) return undefined;
     ensureGpsPulse();
-    const marker = new maplibregl.Marker({
+    const marker = new mapboxgl.Marker({
       element: markerEl('width:12px;height:12px;border-radius:9999px;background:#38BDF8;border:2px solid #10B981;animation:turn-gps-pulse 1.6s infinite;pointer-events:none'),
       anchor: 'center',
     }).setLngLat([0, 0]).addTo(map);
@@ -1680,7 +1702,7 @@ export default function SatelliteHoleMap({
   return (
     <section
       className={fullscreen
-        ? 'absolute inset-0 h-full w-full overflow-hidden bg-[#0B0D0C]'
+        ? 'h-full min-h-[100dvh] w-full overflow-hidden bg-[#0B0D0C]'
         : 'relative w-full max-w-md overflow-hidden rounded-2xl border'}
       style={fullscreen ? undefined : { backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       aria-label="Satellite hole map"
@@ -1694,22 +1716,25 @@ export default function SatelliteHoleMap({
         </div>
       )}
 
-      <div className={fullscreen ? 'absolute inset-0 h-full w-full' : 'relative h-[320px] w-full'}>
-        {mapboxToken ? (
+      <div className={fullscreen ? 'h-full min-h-[100dvh] w-full' : 'relative h-[320px] w-full'}>
+        {MAPBOX_TOKEN ? (
           <div
-            ref={mapElRef}
-            className="absolute inset-0 h-full w-full"
+            ref={mapContainerRef}
+            className={fullscreen ? 'pointer-events-auto h-full min-h-[100dvh] w-full' : 'pointer-events-auto absolute inset-0 h-full w-full'}
             style={{ backgroundColor: '#0B0D0C' }}
           />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#0B0D0C] p-6">
-            <div className="max-w-sm rounded-3xl border border-white/10 bg-[#131715] px-5 py-4 text-center text-sm leading-snug text-white">
-              Add VITE_MAPBOX_TOKEN to Netlify Environment Variables to activate Mapbox + Golf Intelligence satellite maps
-            </div>
+        ) : null}
+        {!MAPBOX_TOKEN || mapError ? (
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center">
+            <p className="max-w-md rounded-full border border-white/20 bg-[#131715] px-4 py-2 text-center text-[12px] font-semibold leading-snug text-white shadow-lg">
+              {!MAPBOX_TOKEN
+                ? 'Add VITE_MAPBOX_TOKEN to Netlify Environment Variables to activate Mapbox + Golf Intelligence satellite maps'
+                : mapError}
+            </p>
           </div>
-        )}
+        ) : null}
 
-      {mapboxToken ? (
+      {MAPBOX_TOKEN ? (
       <div className="pointer-events-none absolute inset-0 z-20">
         {!fullscreen && (
         <div className="pointer-events-none absolute left-1/2 top-2 flex -translate-x-1/2 gap-1.5">
@@ -1836,10 +1861,7 @@ export default function SatelliteHoleMap({
         )}
 
         {!mapReady && !mapError && (
-          <div className="absolute left-3 top-1/2 text-xs font-semibold text-white/80">Loading satellite…</div>
-        )}
-        {mapError && (
-          <div className="pointer-events-none absolute left-3 top-3 z-30 max-w-[70%] rounded-full border border-white/15 bg-[#0B0D0C]/90 px-3 py-1 text-[11px] text-white">{mapError}</div>
+          <div className="pointer-events-none absolute left-3 top-1/2 text-xs font-semibold text-white/80">Loading satellite…</div>
         )}
         <p className="sr-only">{featureStatus}. {clubName ? `${clubName} to target.` : ''}</p>
       </div>

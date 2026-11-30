@@ -515,6 +515,38 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           {homeToast}
         </div>
       ) : null}
+      {goalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={() => setGoalOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Target handicap"
+            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#131715] p-4 text-white"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Target Handicap</h2>
+              <button type="button" onClick={() => setGoalOpen(false)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center" aria-label="Close target handicap">
+                <X size={18} />
+              </button>
+            </div>
+            <GolfGoalFields
+              showCurrent={false}
+              currentHandicap={profile?.current_handicap ?? null}
+              targetHandicap={goalDraft}
+              onTargetHandicap={setGoalDraft}
+            />
+            <button
+              type="button"
+              onClick={saveGoal}
+              disabled={goalSaving}
+              className="mt-4 min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] disabled:opacity-50"
+            >
+              {goalSaving ? 'Saving goal…' : 'Save goal'}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {homeOpen ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={() => setHomeOpen(false)}>
           <div
