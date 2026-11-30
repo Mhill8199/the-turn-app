@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import CourseSearchField from '../components/CourseSearchField';
+import ScheduleRoundSheet from '../components/ScheduleRoundSheet';
 import FoursomeSwipeDeck from '../components/FoursomeSwipeDeck';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -122,6 +123,7 @@ export default function FoursomeHub({ onLaunchRound }) {
   const [seatInput, setSeatInput] = useState('');
   const [notice, setNotice] = useState('');
   const [postedCode, setPostedCode] = useState('');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [joined, setJoined] = useState(null);
   const [passed, setPassed] = useState(() => new Set());
   const userHandicap = readMatchHandicap(profile);
@@ -505,6 +507,7 @@ export default function FoursomeHub({ onLaunchRound }) {
               Match Within ±15% Handicap
             </label>
             <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Post open foursome</button>
+            <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-[44px] w-full rounded-full border border-[#10B981] text-sm font-semibold text-[#10B981] active:scale-[0.98]">Schedule Future Round</button>
           </form>
           <form onSubmit={joinByCode} className="space-y-2 rounded-3xl border border-white/10 bg-[#131715] p-4">
             <label className="block text-xs text-white/60" htmlFor="friend-seat">Friend&apos;s seat code</label>
@@ -523,6 +526,12 @@ export default function FoursomeHub({ onLaunchRound }) {
       {panel === 'activity' ? (
         <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} />
       ) : null}
+      <ScheduleRoundSheet
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        initialCourse={course}
+        initialTee={teeTime}
+      />
     </div>
   );
 }

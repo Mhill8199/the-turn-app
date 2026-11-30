@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Settings, Trophy, X } from 'lucide-react';
 import CourseSearchField from '../components/CourseSearchField';
+import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import { GolfGoalFields } from '../components/OnboardingModal';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
@@ -355,6 +356,8 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           <Settings size={18} />
         </button>
       </header>
+
+      <UpcomingRoundCard />
 
       {roundInProgress ? (
         <button

@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react';
+import { Check, RefreshCw } from 'lucide-react';
+import ScheduleRoundSheet from './ScheduleRoundSheet';
+import { useAuth } from '../context/AuthContext';
+import { FIT_SLOTS, fitPieces, randomizeFit } from '../utils/fitRandomizer';
+import {
+  UPCOMING_EVENT,
+  loadWardrobeCloset,
+  readUpcomingRound,
+  saveLockedFit,
+  saveUpcomingRound,
+} from '../utils/upcomingRound';
+
+function modeLabel(mode) {
+  return mode === 'hard' ? 'Stay-On' : 'Quick-Shed';
+}
+
+export default function UpcomingRoundCard() {
+  const { user } = useAuth();
+  const [round, setRound] = useState(() => readUpcomingRound());
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const sync = () => setRound(readUpcomingRound());
+    window.addEventListener(UPCOMING_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(UPCOMING_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const shuffle = async () => {
+    if (!round) return;
+    setBusy(true);
+    setError('');
+    try {
+      const closet = await loadWardrobeCloset(user?.id);
+      const fit = randomizeFit({ closet, mode: round.mode === 'hard' ? 'hard' : 'easy', previous: round.fit });
+      const next = { ...round, fit, locked: false };
+      await saveUpcomingRound(next, user?.id);
+      setRound(next);
+    } catch (err) {
+      setError(err?.message || 'Could not shuffle this fit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lock = async () => {
+    if (!round?.fit) return;
+    setBusy(true);
+    setError('');
+    try {
+      await saveLockedFit({
+        userId: user?.id,
+        lockedFit: round.fit,
+        courseId: round.courseId || '',
+        teeDate: round.teeDate || '',
+      });
+      const next = { ...round, locked: true };
+      await saveUpcomingRound(next, user?.id);
+      setRound(next);
+    } catch (err) {
+      setError(err?.message || 'Could not lock this fit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pieces = fitPieces(round?.fit);
+  const forecast = round?.forecast;
+  const forecastReady = forecast && forecast.unavailable === false && Number.isFinite(forecast.tempF);
+
+  return (
+    <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4 text-white">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Upcoming Round</h2>
+        <button
+          type="button"
+          onClick={() => setScheduleOpen(true)}
+          className="min-h-[44px] rounded-full border border-[#10B981] px-3 text-xs font-semibold text-[#10B981] active:scale-[0.98]"
+        >
+          Schedule Future Round
+        </button>
+      </div>
+      {!round ? (
+        <p className="text-sm text-white/70">No upcoming round yet. Schedule a course, date, and tee time.</p>
+      ) : (
+        <>
+          <div>
+            <p className="text-sm font-semibold">{round.courseName}</p>
+            <p className="text-sm tabular-nums text-white/70">{round.teeDate} · {round.teeTime}</p>
+            <p className="text-sm tabular-nums text-white/80">
+              {forecastReady ? `${forecast.tempF}°F · ${forecast.windMph} mph wind` : 'Forecast unavailable'}
+              {' · '}{modeLabel(round.mode)}
+            </p>
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-white/50">Recommended Fit</h3>
+            <ul className="mt-2 space-y-2">
+              {pieces.map((item) => {
+                const slot = FIT_SLOTS.find((entry) => entry.category === item.category);
+                return (
+                  <li key={`${item.category}-${item.id}`} className="flex items-center gap-2 text-sm">
+                    <span className="h-8 w-8 shrink-0 rounded-lg border border-white/10" style={{ backgroundColor: item.hex || '#1B2A4A' }} />
+                    <span className="text-white/50">{slot?.label || item.category}</span>
+                    <span className="min-w-0 truncate">{item.name}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          {round.locked ? (
+            <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]" role="status">
+              <Check size={16} /> Fit locked
+            </div>
+          ) : null}
+          {error ? <p role="alert" className="text-sm font-medium text-red-400">{error}</p> : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={lock}
+              disabled={busy}
+              className="min-h-[44px] flex-1 rounded-xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98] disabled:opacity-60"
+            >
+              Lock In This Fit
+            </button>
+            <button
+              type="button"
+              onClick={shuffle}
+              disabled={busy}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-semibold active:scale-[0.98] disabled:opacity-60"
+            >
+              <RefreshCw size={16} /> Shuffle Fit
+            </button>
+          </div>
+        </>
+      )}
+      <ScheduleRoundSheet open={scheduleOpen} onClose={() => setScheduleOpen(false)} />
+    </section>
+  );
+}

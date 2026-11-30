@@ -83,6 +83,11 @@ export async function saveEncryptedPhoto(slotId, dataUrl, metadata = {}) {
   return { id: record.id, metadata: record.metadata, updatedAt: record.updatedAt };
 }
 
+export async function resolveVaultImage(url) {
+  if (typeof url !== 'string' || !url.startsWith('vault:')) return url || null;
+  return loadEncryptedPhoto(url.slice('vault:'.length));
+}
+
 export async function loadEncryptedPhoto(slotId) {
   const db = await openDatabase(PHOTO_DB, PHOTO_STORE, { keyPath: 'id' });
   try {

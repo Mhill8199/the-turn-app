@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { STARTER_COURSES, fetchCoursesNear, sortByDistance } from '../utils/globalCourseCatalog';
 import { searchGolfCourses } from '../utils/courseGeometryService';
 import { isSavedHome, readHomeCourse, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
+import ScheduleRoundSheet from '../components/ScheduleRoundSheet';
 
 const EM = '\u2014';
 const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -192,6 +193,7 @@ export default function CoursesHub({
   const [origin, setOrigin] = useState(null);
   const [nearbyRows, setNearbyRows] = useState(null);
   const [tab, setTab] = useState('List');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const query = controlled ? queryProp : localQuery;
   const passport = useMemo(() => loadPassport(catalog), [catalog]);
   const plotted = passport.played.filter((course) => Number.isFinite(course.lat) && Number.isFinite(course.lon));
@@ -320,6 +322,13 @@ export default function CoursesHub({
           >
             Add Custom Course
           </button>
+          <button
+            type="button"
+            onClick={() => setScheduleOpen(true)}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-[#10B981] text-sm font-semibold text-[#10B981] active:scale-[0.98]"
+          >
+            Schedule Future Round
+          </button>
           {creatorForm}
           <div className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
             {trimmed.length >= 2 ? 'Search results' : 'Nearest courses'}
@@ -412,6 +421,7 @@ export default function CoursesHub({
           </div>
         </div>
       )}
+      <ScheduleRoundSheet open={scheduleOpen} onClose={() => setScheduleOpen(false)} />
     </div>
   );
 }

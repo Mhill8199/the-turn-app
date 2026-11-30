@@ -1,12 +1,16 @@
-﻿import { useState, useEffect } from 'react';
+﻿import { useState, useEffect, useRef } from 'react';
 import RoundWarmupModal from '../components/RoundWarmupModal';
 import { Sparkles, Sliders, Image, Palette, Lock, RefreshCw, Check, Plus, Luggage } from 'lucide-react';
 import AddClosetModal from '../components/AddClosetModal';
+import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import WardrobeFlatLay from '../components/WardrobeFlatLay';
 import VirtualTryOnStudio from '../components/VirtualTryOnStudio';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { hasProAccess } from '../utils/entitlements';
+import { fitPieces, randomizeFit } from '../utils/fitRandomizer';
+import { resolveVaultImage } from '../utils/localPhotoVault';
+import { readUpcomingRound, saveLockedFit, saveUpcomingRound } from '../utils/upcomingRound';
 
 const INITIAL_CLOSET = [
   { id: '1', category: 'top', brand: 'TravisMathew', name: 'White Performance Polo', hex: '#F4F4F2', vibe: 'classic', weather: 'warm', lastWornDays: 1, imageUrl: null },
@@ -43,36 +47,64 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [prepSurface, setPrepSurface] = useState('wardrobe');
   const [warmupOpen, setWarmupOpen] = useState(false);
+  const [closetNotice, setClosetNotice] = useState('');
+  const [fit, setFit] = useState(() => randomizeFit({ closet: INITIAL_CLOSET, mode: 'easy' }));
+  const closetKey = closet.map((item) => item.id).join('|');
+  const seenFitKey = useRef(`${closetKey}|easy`);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!closetNotice) return undefined;
+    const timer = setTimeout(() => setClosetNotice(''), 4500);
+    return () => clearTimeout(timer);
+  }, [closetNotice]);
+
+  useEffect(() => {
+    const nextKey = `${closetKey}|${mode}`;
+    if (seenFitKey.current === nextKey) return;
+    seenFitKey.current = nextKey;
+    setFit(randomizeFit({ closet, mode, previous: null }));
+    setLockedIn(false);
+  }, [closet, closetKey, mode]);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
     supabase
       .from('wardrobe_items')
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-      .then(({ data }) => {
-        if (data && data.length > 0) {
-          setCloset(
-            data.map((row) => {
-              const daysAgo = row.last_worn_at
-                ? Math.floor((Date.now() - new Date(row.last_worn_at).getTime()) / (1000 * 60 * 60 * 24))
-                : 99;
-              return {
-                id: row.id,
-                category: row.category,
-                brand: row.brand || 'Custom',
-                name: row.name,
-                hex: row.primary_color_hex,
-                vibe: row.vibe_tag || 'classic',
-                weather: row.weather_tag || 'all',
-                lastWornDays: daysAgo,
-                imageUrl: row.image_url,
-              };
-            })
-          );
+      .then(async ({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setClosetNotice(error.message || 'Could not load your closet.');
+          return;
         }
+        if (!data || data.length === 0) return;
+        const items = await Promise.all(data.map(async (row) => {
+          const daysAgo = row.last_worn_at
+            ? Math.floor((Date.now() - new Date(row.last_worn_at).getTime()) / (1000 * 60 * 60 * 24))
+            : 99;
+          return {
+            id: row.id,
+            category: row.category,
+            brand: row.brand || 'Custom',
+            name: row.name,
+            hex: row.primary_color_hex,
+            vibe: row.vibe_tag || 'classic',
+            weather: row.weather_tag || 'all',
+            lastWornDays: daysAgo,
+            imageUrl: await resolveVaultImage(row.image_url),
+          };
+        }));
+        if (!cancelled) setCloset(items);
+      })
+      .catch((err) => {
+        if (!cancelled) setClosetNotice(err?.message || 'Could not load your closet.');
       });
+    return () => {
+      cancelled = true;
+    };
   }, [user?.id]);
 
   const handleModeSwitch = (targetMode) => {
@@ -99,24 +131,34 @@ export default function PrepWardrobe({ onOpenPaywall }) {
     setPrepSurface('try-on');
   };
 
-  const freshItems = closet.filter((item) => item.lastWornDays >= 3);
-  const pickedTop = freshItems.find((i) => i.category === 'top' && (i.vibe === vibe || i.weather === weather)) || freshItems.find((i) => i.category === 'top');
-  const pickedBottom = freshItems.find((i) => i.category === 'bottom');
-  const pickedShoes = freshItems.find((i) => i.category === 'shoes');
-  const pickedHat = freshItems.find((i) => i.category === 'hat');
+  const activeOutfit = fitPieces(fit);
 
-  const activeOutfit = [pickedTop, pickedBottom, pickedShoes, pickedHat].filter(Boolean);
+  const shuffleFit = () => {
+    setFit((current) => randomizeFit({ closet, mode, previous: current }));
+    setLockedIn(false);
+  };
 
   const handleLockOutfit = async () => {
-    setLockedIn(true);
-    const summary = activeOutfit.slice(0, 3).map((i) => i.name).join(' • ');
-    if (summary) {
-      localStorage.setItem('the-turn-locked-fit', summary);
+    const upcoming = readUpcomingRound();
+    const courseId = upcoming?.courseId || '';
+    const teeDate = upcoming?.teeDate || new Date().toISOString().slice(0, 10);
+    try {
+      await saveLockedFit({ userId: user?.id, lockedFit: fit, courseId, teeDate });
+      if (upcoming) {
+        await saveUpcomingRound({ ...upcoming, fit, locked: true }, user?.id);
+      }
+      setLockedIn(true);
+    } catch (err) {
+      setClosetNotice(err?.message || 'Could not lock this fit.');
+      return;
     }
     if (user?.id && activeOutfit.length > 0) {
       const today = new Date().toISOString().split('T')[0];
-      const ids = activeOutfit.map((i) => i.id);
-      await supabase.from('wardrobe_items').update({ last_worn_at: today }).in('id', ids);
+      const ids = activeOutfit.map((item) => item.id).filter((id) => id && !String(id).startsWith('default-'));
+      if (ids.length) {
+        const { error } = await supabase.from('wardrobe_items').update({ last_worn_at: today }).in('id', ids);
+        if (error) setClosetNotice('Fit locked on this device. Wear dates could not sync.');
+      }
     }
   };
 
@@ -288,6 +330,18 @@ export default function PrepWardrobe({ onOpenPaywall }) {
         </div>
       </div>
 
+      <UpcomingRoundCard />
+
+      {closetNotice ? (
+        <p
+          role={/could not|unable|failed/i.test(closetNotice) ? 'alert' : 'status'}
+          className={`rounded-2xl border px-3 py-3 text-sm font-medium ${/could not|unable|failed/i.test(closetNotice) ? 'text-red-300' : 'text-[#10B981]'}`}
+          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+        >
+          {closetNotice}
+        </p>
+      ) : null}
+
       <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
         <div className="flex items-center justify-between">
           <h3 className="font-semibold text-base">Recommended Lineup</h3>
@@ -336,21 +390,28 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           ))}
         </div>
 
+        {lockedIn ? (
+          <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]" role="status">
+            <Check size={16} /> Fit locked
+          </div>
+        ) : null}
+
         <div className="flex gap-2 pt-2">
           <button
+            type="button"
             onClick={handleLockOutfit}
-            className="flex-1 py-3 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-2 transition"
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold text-white transition active:scale-[0.98]"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             {lockedIn ? <><Check size={16} /> Fit Locked & Synced to Crew</> : 'Lock In This Fit'}
           </button>
           <button
-            onClick={() => setLockedIn(false)}
-            className="px-4 py-3 rounded-xl border flex items-center justify-center"
+            type="button"
+            onClick={shuffleFit}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold active:scale-[0.98]"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-            aria-label="Shuffle Outfit"
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={16} /> Shuffle Fit
           </button>
         </div>
       </div>
@@ -387,6 +448,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           currentCount={closet.length}
           onClose={() => setAddModalOpen(false)}
           onSaved={(newItem) => setCloset((prev) => [newItem, ...prev])}
+          onNotice={(message) => setClosetNotice(message)}
           onTriggerPaywall={(feat) => { setAddModalOpen(false); onOpenPaywall(feat); }}
         />
       )}
