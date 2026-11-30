@@ -21,7 +21,146 @@ import {
 } from '../utils/matchmaking';
 
 const STORAGE_KEY = 'the-turn-round-lobbies';
+const BLOCKS_KEY = 'the-turn-blocked-users';
+const REPORTS_KEY = 'the-turn-ugc-reports';
 const MILES = 1609.344;
+
+function readBlockedIds() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BLOCKS_KEY) || '[]');
+    return new Set((Array.isArray(parsed) ? parsed : []).map((id) => String(id)));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeBlockedIds(ids) {
+  try {
+    localStorage.setItem(BLOCKS_KEY, JSON.stringify([...ids]));
+  } catch {
+    /* storage can be blocked; the in-memory filter still hides the user */
+  }
+}
+
+function contentUserId(row) {
+  return String(row?.host_id || row?.user_id || row?.author_id || row?.profile_id || '').trim();
+}
+
+function rowUserIds(row) {
+  const ids = new Set();
+  const add = (value) => {
+    const id = String(value || '').trim();
+    if (id) ids.add(id);
+  };
+  add(row?.host_id);
+  add(row?.user_id);
+  add(row?.author_id);
+  add(row?.profile_id);
+  (row?.members || []).forEach((member) => add(member?.user_id));
+  return ids;
+}
+
+function rowIsBlocked(row, blocked) {
+  if (!blocked || blocked.size === 0) return false;
+  for (const id of rowUserIds(row)) {
+    if (blocked.has(id)) return true;
+  }
+  return false;
+}
+
+function saveReportLocally(entry) {
+  let existing = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]');
+    if (Array.isArray(parsed)) existing = parsed;
+  } catch {
+    existing = [];
+  }
+  try {
+    localStorage.setItem(REPORTS_KEY, JSON.stringify([...existing, entry].slice(-50)));
+  } catch {
+    /* keep the hub open if storage is unavailable */
+  }
+}
+
+function UgcMenu({ row, onBlock }) {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState('');
+  const targetId = contentUserId(row);
+
+  const report = async () => {
+    const entry = {
+      message: `Report objectionable foursome content (${row?.id || 'post'}) from user ${targetId || 'unknown'}.`,
+      activeTab: 'social',
+      holeNumber: null,
+      deviceInfo: {
+        userAgent: navigator.userAgent,
+        language: navigator.language,
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+      },
+      createdAt: new Date().toISOString(),
+    };
+    let savedRemote = false;
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.user?.id) entry.userId = data.session.user.id;
+      const { error } = await supabase.from('beta_feedback').insert(entry);
+      savedRemote = !error;
+    } catch {
+      savedRemote = false;
+    }
+    if (!savedRemote) saveReportLocally(entry);
+    setStatus(savedRemote ? 'Report sent.' : 'Report saved on this device.');
+    setOpen(false);
+  };
+
+  const block = () => {
+    if (!targetId) {
+      setStatus('This post has no user id to block.');
+      setOpen(false);
+      return;
+    }
+    try {
+      onBlock?.(targetId);
+      setStatus('User blocked.');
+    } catch {
+      setStatus('Could not block this user.');
+    }
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="Report or block"
+        aria-expanded={open}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen((current) => !current);
+        }}
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-lg leading-none"
+      >
+        ...
+      </button>
+      {open ? (
+        <div
+          className="absolute right-0 z-30 mt-1 w-56 rounded-2xl border border-line bg-card p-1 text-left shadow-lg"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button type="button" onClick={report} className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink">
+            Report objectionable content
+          </button>
+          <button type="button" onClick={block} className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink">
+            Block User
+          </button>
+        </div>
+      ) : null}
+      {status ? <p className="absolute right-0 top-11 z-30 w-44 text-right text-[10px] text-muted">{status}</p> : null}
+    </div>
+  );
+}
 
 function readStore() {
   try {
@@ -129,6 +268,7 @@ export default function FoursomeHub({ onLaunchRound }) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [joined, setJoined] = useState(null);
   const [passed, setPassed] = useState(() => new Set());
+  const [blocked, setBlocked] = useState(() => readBlockedIds());
   const userHandicap = readMatchHandicap(profile);
   const bounds = handicapBounds(userHandicap);
   const name = displayNameOf(user, profile);
@@ -183,12 +323,26 @@ export default function FoursomeHub({ onLaunchRound }) {
     division,
     course,
     origin: course ? null : origin,
-  }).filter((row) => !passed.has(String(row.id))), [rows, userHandicap, bounds, matchHandicap, division, course, origin, passed]);
+  }).filter((row) => !passed.has(String(row.id)) && !rowIsBlocked(row, blocked)), [rows, userHandicap, bounds, matchHandicap, division, course, origin, passed, blocked]);
 
   const mine = useMemo(() => (store.lobbies || []).map((lobby) => toRow(lobby, store.members, origin)).filter((row) => (
-    String(row.host_id || '') === String(user?.id || '')
-    || (row.members || []).some((member) => String(member.user_id || '') === String(user?.id || ''))
-  )), [store, origin, user?.id]);
+    (String(row.host_id || '') === String(user?.id || '')
+    || (row.members || []).some((member) => String(member.user_id || '') === String(user?.id || '')))
+    && !rowIsBlocked(row, blocked)
+  )), [store, origin, user?.id, blocked]);
+
+  const blockUser = (userId) => {
+    const id = String(userId || '').trim();
+    if (!id) return;
+    setBlocked((current) => {
+      const next = new Set(current);
+      next.add(id);
+      writeBlockedIds(next);
+      return next;
+    });
+    setJoined((current) => (current && rowIsBlocked(current, new Set([id])) ? null : current));
+    setNotice('User blocked.');
+  };
 
   const chooseDivision = async (next) => {
     const value = normalizeDivision(next) || 'coed';
@@ -504,6 +658,7 @@ export default function FoursomeHub({ onLaunchRound }) {
           onJoin={joinLobby}
           onPass={(card) => setPassed((current) => new Set(current).add(String(card.id)))}
           onLaunch={launch}
+          renderMenu={(card) => <UgcMenu row={card} onBlock={blockUser} />}
         />
       ) : null}
       {panel === 'lobbies' ? (
@@ -562,7 +717,10 @@ export default function FoursomeHub({ onLaunchRound }) {
           </form>
           {mine.length === 0 ? <p className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">No lobbies yet.</p> : mine.map((row) => (
             <article key={row.id} className="rounded-3xl border border-line bg-card p-4">
-              <h2 className="font-semibold">{row.courseName}</h2>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="font-semibold">{row.courseName}</h2>
+                <UgcMenu row={row} onBlock={blockUser} />
+              </div>
               <CourseAddressLine course={{ ...row, name: row.courseName }} className="mt-1" />
               <p className="text-sm tabular-nums text-muted">{divisionLabel(row.division)} · {row.seat_code}</p>
               <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Launch into Round</button>
@@ -571,7 +729,7 @@ export default function FoursomeHub({ onLaunchRound }) {
         </div>
       ) : null}
       {panel === 'activity' ? (
-        <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} />
+        <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} blocked={blocked} onBlock={blockUser} />
       ) : null}
       <ScheduleRoundSheet
         open={scheduleOpen}
@@ -583,7 +741,7 @@ export default function FoursomeHub({ onLaunchRound }) {
   );
 }
 
-function ActivityList({ userHandicap, matchHandicap, division }) {
+function ActivityList({ userHandicap, matchHandicap, division, blocked, onBlock }) {
   const [rows, setRows] = useState([]);
   useEffect(() => {
     let cancelled = false;
@@ -618,7 +776,7 @@ function ActivityList({ userHandicap, matchHandicap, division }) {
     division,
     course: null,
     origin: null,
-  });
+  }).filter((row) => !rowIsBlocked(row, blocked));
   if (!visible.length) {
     return <p className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">No matching activity yet.</p>;
   }
@@ -626,7 +784,10 @@ function ActivityList({ userHandicap, matchHandicap, division }) {
     <div className="space-y-2">
       {visible.map((row) => (
         <article key={row.id} className="rounded-3xl border border-line bg-card p-4 text-sm">
-          <p className="font-semibold">{row.courseName}</p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-semibold">{row.courseName}</p>
+            <UgcMenu row={row} onBlock={onBlock} />
+          </div>
           <p className="tabular-nums text-muted">{divisionLabel(row.division)}</p>
         </article>
       ))}

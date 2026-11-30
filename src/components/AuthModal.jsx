@@ -103,6 +103,12 @@ export default function AuthModal({ onClose, required = false }) {
         >
           {isSignUp ? 'Already have an account? Sign In' : 'Need an account? Create Free Profile'}
         </button>
+        <p className="text-center text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+          <a href="/privacy-policy" className="inline-flex min-h-[44px] items-center underline">Privacy Policy</a>
+          <span className="px-2">·</span>
+          <a href="/delete-account" className="inline-flex min-h-[44px] items-center underline">Delete Account</a>
+          <span className="mt-1 block">Solis Noir LLC</span>
+        </p>
       </form>
     </div>
   );

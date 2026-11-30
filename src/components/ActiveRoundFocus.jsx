@@ -361,6 +361,9 @@ export default function ActiveRoundFocus({
             </div>
           ) : null}
           <p className="mt-1 text-xs text-white/80">{suggestion || 'Aim at the middle of the green.'}</p>
+          <p className="mt-2 text-[10px] leading-snug text-white/60">
+            Club and shot recommendations are algorithmic estimates. Verify distances and course safety.
+          </p>
           {crewLabel ? <p className="mt-1 truncate text-[11px] text-[#D4AF37]">Foursome · {crewLabel}</p> : null}
           <div className="mt-2 flex gap-1.5">
             <button

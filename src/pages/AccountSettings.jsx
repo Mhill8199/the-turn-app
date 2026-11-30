@@ -14,6 +14,7 @@ import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../comp
 import CourseAddressLine from '../components/CourseAddressLine';
 import { formatCourseAddress } from '../utils/courseGeometryService';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
+import { isNativePlatform } from '../utils/platform';
 
 const EM = '\u2014';
 
@@ -195,6 +196,7 @@ export default function AccountSettings({
   const [notice, setNotice] = useState('');
   const [home, setHome] = useState(homeCourse ?? null);
   const [roundsPlayed, setRoundsPlayed] = useState(() => countLoggedRounds());
+  const [restoreNote, setRestoreNote] = useState('');
 
   useEffect(() => {
     setDisplayName(profileName);
@@ -272,6 +274,20 @@ export default function AccountSettings({
   const officialGhin = safeProfile?.ghin_verified === true;
   const turnIndex = localTurnGpsIndex();
   const turnIndexText = turnIndex == null ? EM : Number(turnIndex).toFixed(1);
+  const nativeApp = isNativePlatform();
+
+  const restorePurchases = async () => {
+    setRestoreNote('');
+    try {
+      if (typeof auth?.refreshProfile === 'function') await auth.refreshProfile();
+    } catch {
+      /* profile refresh can fail offline */
+    }
+    const founding = tourProFromProfile(safeProfile) || safeProfile?.is_beta_tester === true || studentActive;
+    setRestoreNote(founding
+      ? 'Founding Member status is active on this account.'
+      : 'Restored. No Founding Member purchase is on this account yet.');
+  };
 
   return (
     <div className="min-h-full space-y-4 bg-canvas pb-4 text-ink">
@@ -482,9 +498,25 @@ export default function AccountSettings({
         >
           Sign Out
         </button>
+        {nativeApp ? (
+          <button
+            type="button"
+            onClick={restorePurchases}
+            className="min-h-[44px] w-full rounded-full border border-turn px-4 text-sm font-semibold text-turn"
+          >
+            Restore Purchases / Founding Member Status
+          </button>
+        ) : null}
+        {restoreNote ? <p className="text-sm text-muted">{restoreNote}</p> : null}
         <SettingsCardBoundary label="Delete account">
           <DeleteAccountSection />
         </SettingsCardBoundary>
+        <a href="/privacy-policy" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn underline">
+          Privacy Policy
+        </a>
+        <a href="/delete-account" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn underline">
+          Delete Account
+        </a>
       </section>
     </div>
   );

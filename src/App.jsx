@@ -25,6 +25,9 @@ import AuthModal from './components/AuthModal';
 import OnboardingModal from './components/OnboardingModal';
 import BetaGateAndFeedback from './components/BetaGateAndFeedback';
 import DeleteAccountSection from './components/DeleteAccountSection';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import DeleteAccount from './pages/DeleteAccount';
+import { isNativePlatform } from './utils/platform';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -215,7 +218,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-    if (path === '/privacy-policy' || path === '/hud') return;
+    if (path === '/privacy-policy' || path === '/delete-account' || path === '/hud') return;
     if (path === '/play' || path === '/cart-hud') {
       window.history.replaceState({}, '', '/');
     }
@@ -341,28 +344,9 @@ const handleStartCheckout = async () => {
     }
   };
 
-  if (window.location.pathname === '/privacy-policy') {
-    return (
-      <div className="min-h-screen max-w-xl mx-auto px-5 py-10 space-y-5">
-        <div className="flex items-center justify-between border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div>
-            <h1 className="text-xl font-bold">The Turn — Privacy Policy</h1>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Operated by Solis Noir LLC • Effective November 2026</p>
-          </div>
-          <a href="/" className="text-xs font-semibold px-3 py-2 rounded-xl border" style={{ borderColor: 'var(--border-subtle)' }}>
-            Back to App
-          </a>
-        </div>
-        <div className="space-y-3 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          <p><strong style={{ color: 'var(--text-primary)' }}>1. Operator:</strong> Solis Noir LLC operates The Turn.</p>
-          <p><strong style={{ color: 'var(--text-primary)' }}>2. On-device photos:</strong> Photos in the try-on vault are encrypted with AES-256 (AES-GCM) on this device and are not uploaded.</p>
-          <p><strong style={{ color: 'var(--text-primary)' }}>3. Supabase storage:</strong> Supabase stores your account email, profile, bag, scores, and beta feedback when you submit it. Optional GPS is used only to fetch local course weather, dew point, wind, and elevation. Records use Row-Level Security.</p>
-          <p><strong style={{ color: 'var(--text-primary)' }}>4. Wearables & SMS:</strong> Optional Apple Watch, Garmin, and Meta smart glasses integrations read stock yardages and active hole notes on demand. Foursome SMS links start from your device.</p>
-          <p><strong style={{ color: 'var(--text-primary)' }}>5. Deletion rights:</strong> Wipe Local Vault & Cache clears this device. Delete My Account & All Data calls delete_own_account, then wipes local data and signs you out. You can also contact Solis Noir LLC to request deletion.</p>
-        </div>
-      </div>
-    );
-  }
+  const publicPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (publicPath === '/privacy-policy') return <PrivacyPolicy />;
+  if (publicPath === '/delete-account') return <DeleteAccount />;
 
   if (authLoading) {
     return (
@@ -837,6 +821,12 @@ const handleStartCheckout = async () => {
               </p>
             </div>
 
+            {isNativePlatform() ? (
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Stripe checkout stays on the website. In the app, open Account Settings and use Restore Purchases / Founding Member Status.
+              </p>
+            ) : (
+            <>
             <div className="space-y-2.5">
               <button
                 type="button"
@@ -942,6 +932,18 @@ const handleStartCheckout = async () => {
                 Close
               </button>
             </div>
+            </>
+            )}
+            {isNativePlatform() ? (
+              <button
+                type="button"
+                onClick={() => setPaywallFeature(null)}
+                className="min-h-[44px] px-4 py-3 rounded-xl border text-sm"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Close
+              </button>
+            ) : null}
 
             <DeleteAccountSection />
           </div>

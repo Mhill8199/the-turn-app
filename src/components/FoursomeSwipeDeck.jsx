@@ -20,6 +20,7 @@ export default function FoursomeSwipeDeck({
   onPass,
   joined = null,
   onLaunch,
+  renderMenu,
 }) {
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -49,7 +50,12 @@ export default function FoursomeSwipeDeck({
   if (joined) {
     return (
       <div className="rounded-3xl border border-[#10B981] bg-[#131715] p-5 text-white">
-        <p className="text-lg font-bold text-[#10B981]">You&apos;re In!</p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-lg font-bold text-[#10B981]">You&apos;re In!</p>
+          {typeof renderMenu === 'function' ? (
+            <div onPointerDown={(event) => event.stopPropagation()}>{renderMenu(joined)}</div>
+          ) : null}
+        </div>
         <p className="mt-1 text-sm text-white/70">{joined.courseName || 'Foursome'} is on your card.</p>
         <CourseAddressLine course={{ ...joined, name: joined.courseName }} tone="dark" className="mt-2" />
         <button
@@ -107,7 +113,12 @@ export default function FoursomeSwipeDeck({
       >
         PASS
       </div>
-      <h2 className="pr-16 text-lg font-semibold">{card.courseName || 'Course name pending'}</h2>
+      <div className="relative z-10 flex items-start justify-between gap-2">
+        <h2 className="text-lg font-semibold">{card.courseName || 'Course name pending'}</h2>
+        {typeof renderMenu === 'function' ? (
+          <div onPointerDown={(event) => event.stopPropagation()}>{renderMenu(card)}</div>
+        ) : null}
+      </div>
       <CourseAddressLine course={{ ...card, name: card.courseName }} tone="dark" className="mt-2" />
       {Number.isFinite(Number(card.distanceMiles)) ? (
         <p className="mt-1 text-sm tabular-nums text-white/70">{Number(card.distanceMiles).toFixed(1)} mi</p>

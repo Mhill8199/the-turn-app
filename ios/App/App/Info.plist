@@ -66,5 +66,13 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>The Turn uses your precise location while you are using the app to show live yardages to greens and hazards on the golf course and to track shots during your round.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The Turn uses the camera so you can take a photo of clothing for your Wardrobe Closet.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>The Turn uses your photo library so you can choose an existing photo of clothing for your Wardrobe Closet.</string>
 </dict>
 </plist>
