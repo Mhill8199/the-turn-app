@@ -99,15 +99,30 @@ class AccountSettingsBoundary extends React.Component {
     return { failed: true };
   }
 
+  componentDidCatch(error) {
+    console.error(error?.message || 'Settings could not open');
+  }
+
   render() {
     if (this.state.failed) {
       return (
-        <div className="min-h-[50vh] bg-[#0B0D0C] text-white">
-          <button type="button" onClick={() => this.props.onBack?.()} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[#10B981]">
-            ← Player
-          </button>
-          <p className="mt-3 text-sm text-white/70">Settings could not open. Your round and account are unchanged.</p>
-        </div>
+        <AccountSettings
+          user={this.props.user ?? null}
+          profile={this.props.profile ?? null}
+          homeCourse={this.props.homeCourse ?? null}
+          unitSystem={this.props.unitSystem || 'yds'}
+          daylightMode={this.props.daylightMode || 'dark'}
+          language={this.props.language || 'en'}
+          onSignOut={this.props.onSignOut}
+          onBack={this.props.onBack}
+          onOpenCourses={this.props.onOpenCourses}
+          onToggleUnits={this.props.onToggleUnits}
+          onToggleDaylight={this.props.onToggleDaylight}
+          onUpdateProfile={this.props.onUpdateProfile}
+          onSaveProfile={this.props.onSaveProfile}
+          onOpenStudentPass={this.props.onOpenStudentPass}
+          studentPass={this.props.studentPass ?? null}
+        />
       );
     }
     return this.props.children;
@@ -578,7 +593,23 @@ const handleStartCheckout = async () => {
           />
         )}
         {!isRoundActive && (activeTab === 'account' || activeTab === 'settings') ? (
-          <AccountSettingsBoundary onBack={() => goTo('player')}>
+          <AccountSettingsBoundary
+            onBack={() => goTo('player')}
+            onOpenCourses={() => goTo('courses')}
+            user={user || null}
+            profile={profile || null}
+            homeCourse={readHomeCourse() || null}
+            unitSystem={distanceUnit || 'yds'}
+            daylightMode={theme || 'dark'}
+            language={lang || 'en'}
+            onSignOut={() => { signOut?.(); }}
+            onToggleUnits={toggleDistanceUnit}
+            onToggleDaylight={toggleTheme}
+            onUpdateProfile={saveProfile || (async () => {})}
+            onSaveProfile={saveProfile || (async () => {})}
+            onOpenStudentPass={() => setStudentPassOpen(true)}
+            studentPass={studentPass}
+          >
             <AccountSettings
               user={user || null}
               profile={profile || null}
@@ -588,6 +619,7 @@ const handleStartCheckout = async () => {
               language={lang || 'en'}
               onSignOut={() => { signOut?.(); }}
               onBack={() => goTo('player')}
+              onOpenCourses={() => goTo('courses')}
               onToggleUnits={toggleDistanceUnit}
               onToggleDaylight={toggleTheme}
               onUpdateProfile={saveProfile || (async () => {})}

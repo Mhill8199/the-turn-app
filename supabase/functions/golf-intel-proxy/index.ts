@@ -63,6 +63,21 @@ function num(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+/** GeoJSON [longitude, latitude]. Swaps the North America case where latitude is first and longitude is outside ±90. */
+function toLngLat(first: unknown, second: unknown): LngLat | null {
+  const a = num(first);
+  const b = num(second);
+  if (a == null || b == null) return null;
+  let lng = a;
+  let lat = b;
+  if (Math.abs(a) <= 90 && Math.abs(b) > 90) {
+    lng = b;
+    lat = a;
+  }
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return null;
+  return [lng, lat];
+}
+
 const US_STATE_ABBR: Record<string, string> = {
   alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
   colorado: 'CO', connecticut: 'CT', delaware: 'DE', 'district of columbia': 'DC',
@@ -131,19 +146,18 @@ function normalizeCoords(node: unknown): unknown {
       if (Number.isFinite(value)) nums.push(value);
     }
     if (nums.length < 2) return null;
-    if (nums.length < 4) return [nums[0], nums[1]];
+    if (nums.length < 4) return toLngLat(nums[0], nums[1]);
     const pairs: LngLat[] = [];
-    for (let index = 0; index + 1 < nums.length; index += 2) pairs.push([nums[index], nums[index + 1]]);
+    for (let index = 0; index + 1 < nums.length; index += 2) {
+      const pair = toLngLat(nums[index], nums[index + 1]);
+      if (pair) pairs.push(pair);
+    }
     return pairs.length ? pairs : null;
   }
   if (Array.isArray(node)) {
     if (node.length >= 2 && !Array.isArray(node[0]) && node[0] !== null && typeof node[0] !== 'object') {
       if (typeof node[0] === 'string' && /[\s,]/.test(node[0].trim())) return normalizeCoords(node[0]);
-      const lng = typeof node[0] === 'number' ? node[0] : Number(node[0]);
-      const lat = typeof node[1] === 'number' ? node[1] : Number(node[1]);
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-      if (typeof node[0] === 'number' && typeof node[1] === 'number') return [node[0], node[1]];
-      return [lng, lat];
+      return toLngLat(node[0], node[1]);
     }
     const next: unknown[] = [];
     for (const item of node) {
@@ -278,6 +292,7 @@ function storedGeometry(row: JsonRecord | null): JsonRecord | null {
   if (!row) return null;
   for (const candidate of [row.payload, row.geometry, row.features]) {
     const record = asRecord(candidate);
+    if (!record || record.isSynthetic === true) continue;
     if (record && Array.isArray(record.holes) && record.holes.length && (record.publicId || record.source === 'golf-intel')) {
       return record;
     }
@@ -300,6 +315,7 @@ async function readCachedGeometry(admin: SupabaseClient, publicId: string): Prom
 }
 
 async function saveCachedGeometry(admin: SupabaseClient, publicId: string, normalized: JsonRecord) {
+  if (normalized.isSynthetic === true) return;
   const stamped = new Date().toISOString();
   const place = {
     city: text(normalized.city),
@@ -416,19 +432,14 @@ function clubsFromSearch(payload: unknown): Club[] {
 
 function readPoint(value: unknown): LngLat | null {
   if (Array.isArray(value) && value.length >= 2 && typeof value[0] !== 'object') {
-    const first = num(value[0]);
-    const second = num(value[1]);
-    if (first == null || second == null) return null;
-    if (Math.abs(first) > 90 && Math.abs(second) <= 90) return [first, second];
-    if (Math.abs(second) > 90 && Math.abs(first) <= 90) return [second, first];
-    return [first, second];
+    return toLngLat(value[0], value[1]);
   }
   const record = asRecord(value);
   if (!record) return null;
   const lat = num(record.latitude ?? record.lat ?? record.Latitude);
   const lon = num(record.longitude ?? record.lon ?? record.lng ?? record.Longitude);
   if (lat == null || lon == null) return null;
-  return [lon, lat];
+  return toLngLat(lon, lat);
 }
 
 function closeRing(points: LngLat[]): LngLat[] {
@@ -445,10 +456,9 @@ function ringFrom(value: unknown): LngLat[] {
   const ring: LngLat[] = [];
   const pushPair = (pair: unknown) => {
     if (!Array.isArray(pair) || pair.length < 2 || Array.isArray(pair[0])) return;
-    const lng = num(pair[0]);
-    const lat = num(pair[1]);
-    if (lng == null || lat == null) return;
-    ring.push([lng, lat]);
+    const point = toLngLat(pair[0], pair[1]);
+    if (!point) return;
+    ring.push(point);
   };
   for (const point of normalized) {
     if (Array.isArray(point) && Array.isArray(point[0])) {
@@ -578,17 +588,6 @@ function namedShapeGroups(item: JsonRecord): TeeGroup[] {
   return groups;
 }
 
-function squareRing(lon: number, lat: number, yards: number): LngLat[] {
-  const dLat = (yards * 0.9144) / 111320;
-  const dLon = dLat / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
-  return closeRing([
-    [lon - dLon, lat - dLat],
-    [lon + dLon, lat - dLat],
-    [lon + dLon, lat + dLat],
-    [lon - dLon, lat + dLat],
-  ]);
-}
-
 function toGeometry(rings: LngLat[][]) {
   if (!rings.length) return null;
   if (rings.length === 1) return { type: 'Polygon' as const, coordinates: [rings[0]] };
@@ -601,6 +600,79 @@ function handicapOf(...values: unknown[]): number | undefined {
     if (number != null && number > 0 && number <= 18) return number;
   }
   return undefined;
+}
+
+interface TeeHoleCard {
+  number: number;
+  par?: number;
+  yardage?: number;
+  handicap?: number;
+}
+
+interface TeeSet {
+  id: string;
+  name: string;
+  holes: TeeHoleCard[];
+}
+
+function slugTee(name: string, index: number) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return slug || `tee-${index + 1}`;
+}
+
+function teeHoleFrom(row: JsonRecord): TeeHoleCard | null {
+  const number = num(row.holeNumber ?? row.number ?? row.hole);
+  if (number == null || number < 1 || number > 18) return null;
+  const hole: TeeHoleCard = { number };
+  const par = num(row.par);
+  const yardage = num(row.yardage ?? row.yards ?? row.length);
+  const handicap = handicapOf(row.allocation, row.handicap, row.hcp, row.strokeIndex, row.stroke);
+  if (par != null && par > 0) hole.par = par;
+  if (yardage != null && yardage > 0) hole.yardage = yardage;
+  if (handicap != null) hole.handicap = handicap;
+  return hole;
+}
+
+function teeSetsFromPayload(payload: JsonRecord): TeeSet[] {
+  const sets: TeeSet[] = [];
+  const seen = new Set<string>();
+  const courseRecords = (Array.isArray(payload.courses) ? payload.courses : [])
+    .map(asRecord)
+    .filter((row): row is JsonRecord => Boolean(row));
+  const coursesWithTees = courseRecords.filter((course) => Array.isArray(course.tees) && course.tees.length > 0);
+  const labelCourse = coursesWithTees.length > 1;
+  const consume = (teeRecord: JsonRecord, courseName: string) => {
+    if (!Array.isArray(teeRecord.holes)) return;
+    const teeName = text(teeRecord.teeName, teeRecord.name, teeRecord.teeType, teeRecord.teeColor, teeRecord.color) || `Tee ${sets.length + 1}`;
+    const name = labelCourse && courseName ? `${teeName} · ${courseName}` : teeName;
+    let id = slugTee(name, sets.length);
+    if (seen.has(id)) id = `${id}-${sets.length + 1}`;
+    seen.add(id);
+    const holes = (teeRecord.holes as unknown[])
+      .map(asRecord)
+      .filter((row): row is JsonRecord => Boolean(row))
+      .map(teeHoleFrom)
+      .filter((hole): hole is TeeHoleCard => Boolean(hole))
+      .sort((a, b) => a.number - b.number);
+    if (!holes.length) return;
+    sets.push({ id, name, holes });
+  };
+  if (coursesWithTees.length) {
+    for (const course of coursesWithTees) {
+      const courseName = text(course.name, course.courseName, course.courseTitle);
+      const tees = course.tees as unknown[];
+      for (const tee of tees) {
+        const teeRecord = asRecord(tee);
+        if (teeRecord) consume(teeRecord, courseName);
+      }
+    }
+  } else if (Array.isArray(payload.tees)) {
+    for (const tee of payload.tees) {
+      const teeRecord = asRecord(tee);
+      if (teeRecord) consume(teeRecord, '');
+    }
+  }
+  return sets;
 }
 
 function scoreHoles(payload: JsonRecord): ScoreHole[] {
@@ -712,14 +784,10 @@ function bucketsHaveShapes(buckets: Map<number, ShapeBucket>) {
   return false;
 }
 
-function geometryFor(rings: LngLat[][], point: LngLat | undefined, yards: number) {
-  if (rings.length) return toGeometry(rings);
-  if (!point) return null;
-  return toGeometry([squareRing(point[0], point[1], yards)]);
-}
-
 async function normalizeCourse(publicId: string, payload: JsonRecord) {
   const holesIn = scoreHoles(payload);
+  const tees = teeSetsFromPayload(payload);
+  const defaultTee = tees.find((tee) => /\bblue\b/i.test(tee.name)) || tees[0] || null;
   const buckets = await shapeBuckets(payload, holesIn);
   const scored = holesIn.length
     ? holesIn
@@ -731,17 +799,18 @@ async function normalizeCourse(publicId: string, payload: JsonRecord) {
     const greenPoint = bucket.greenPoint || hole.greenPoint;
     const teeCenter = preferredTeeCenter(bucket.teeGroups) || firstRingCentroid(bucket.tee) || teePoint || null;
     const greenCenter = firstRingCentroid(bucket.green) || greenPoint || null;
+    const card = defaultTee?.holes.find((item) => item.number === hole.number) || null;
     return {
       number: hole.number,
       holeId: hole.holeId,
-      par: hole.par ?? null,
-      yardage: hole.yardage ?? null,
-      handicap: hole.handicap ?? null,
-      tee: normalizedGeometry(geometryFor(bucket.tee, teePoint, 8)),
+      par: card?.par ?? hole.par ?? null,
+      yardage: card ? (card.yardage ?? null) : (hole.yardage ?? null),
+      handicap: card?.handicap ?? hole.handicap ?? null,
+      tee: normalizedGeometry(toGeometry(bucket.tee)),
       fairway: normalizedGeometry(toGeometry(bucket.fairway)),
       bunkers: normalizedGeometry(toGeometry(bucket.bunker)),
       penalty_areas: normalizedGeometry(toGeometry(bucket.penalty)),
-      green: normalizedGeometry(geometryFor(bucket.green, greenPoint, 14)),
+      green: normalizedGeometry(toGeometry(bucket.green)),
       teeCenter,
       greenCenter,
     };
@@ -751,12 +820,14 @@ async function normalizeCourse(publicId: string, payload: JsonRecord) {
   return {
     publicId,
     source: 'golf-intel',
+    isSynthetic: false,
     name: text(payload.name, payload.clubName, payload.courseName, asRecord(payload.facility)?.name, asRecord(payload.facility)?.Name),
     city: place.city,
     state: place.state,
     country: place.country,
     lat: teeCenter ? teeCenter[1] : place.lat,
     lon: teeCenter ? teeCenter[0] : place.lon,
+    tees,
     holes,
   };
 }
@@ -1004,12 +1075,15 @@ async function handleSearch(body: JsonRecord) {
 }
 
 async function handleHydrate(body: JsonRecord) {
-  const publicId = text(body.publicId, body.PublicId);
+  const publicId = text(body.publicId, body.PublicId, body.golf_intel_id, body.golfIntelId);
   if (!publicId) return json(400, { error: 'publicId is required' });
+  const forceRefresh = body.forceRefresh === true || body.forceRefresh === 'true';
   const admin = serviceClient();
-  if (admin) {
+  if (admin && !forceRefresh) {
     const cached = await readCachedGeometry(admin, publicId);
-    if (cached) return json(200, { ...cached, publicId: cached.publicId || publicId, cached: true });
+    if (cached && cached.isSynthetic !== true) {
+      return json(200, { ...cached, publicId: cached.publicId || publicId, cached: true });
+    }
   }
 
   let detail = asRecord(await giFetch(`/courses/getCourseGroupDetail?PublicId=${encodeURIComponent(publicId)}`)) || {};
@@ -1033,6 +1107,14 @@ async function handleHydrate(body: JsonRecord) {
   }
 
   let normalized = await normalizeCourse(publicId, detail);
+  const anchor = toLngLat(body.lon ?? body.lng ?? body.userLon ?? body.userLng, body.lat ?? body.userLat);
+  if (anchor) {
+    normalized = {
+      ...normalized,
+      lat: num(normalized.lat) ?? anchor[1],
+      lon: num(normalized.lon) ?? anchor[0],
+    };
+  }
   try {
     const [placed] = await enrichClubs([{
       publicId,

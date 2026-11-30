@@ -96,7 +96,9 @@ async function wipeAllAppDatabases() {
 }
 
 export default function DeleteAccountSection() {
-  const { signOut } = useAuth();
+  const auth = useAuth() || {};
+  const signOut = typeof auth?.signOut === 'function' ? auth.signOut : null;
+  const [localBusy, setLocalBusy] = useState(false);
   const [localNotice, setLocalNotice] = useState('');
   const [localError, setLocalError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -158,7 +160,7 @@ export default function DeleteAccountSection() {
       /* Storage can throw in private mode. */
     }
     try {
-      await signOut();
+      await signOut?.();
     } catch {
       /* Session may already be invalid after the account is removed. */
     }

@@ -2,7 +2,8 @@
  * Golf Intelligence search, hydrate, and green slope.
  * Hydrated holes are stored with courseGeometries.js under the-turn-course-geometries.
  * Search hits stay in the course catalog. They are not written as geometries.
- * Nominatim and Overpass remain the offline fallback when the proxy cannot be reached.
+ * Hole geometry is loaded by exact golf_intel id and [lng, lat]. Overpass verifies
+ * polygons only when the proxy has no rings. Estimated shapes are not cached.
  */
 
 import { supabase } from '../lib/supabase';
@@ -33,12 +34,24 @@ async function invokeProxy(body) {
   return data;
 }
 
+/** GeoJSON [longitude, latitude]. Swaps pairs that look like [lat, lng] in North America and similar regions. */
+export function toLngLat(first, second) {
+  const a = finite(first);
+  const b = finite(second);
+  if (a == null || b == null) return null;
+  let lng = a;
+  let lat = b;
+  if (Math.abs(a) <= 90 && Math.abs(b) > 90) {
+    lng = b;
+    lat = a;
+  }
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return null;
+  return [lng, lat];
+}
+
 function asPair(value) {
   if (!Array.isArray(value) || value.length < 2 || Array.isArray(value[0])) return null;
-  const lng = finite(value[0]);
-  const lat = finite(value[1]);
-  if (lng == null || lat == null) return null;
-  return [lng, lat];
+  return toLngLat(value[0], value[1]);
 }
 
 function pairFromPoint(point) {
@@ -46,7 +59,46 @@ function pairFromPoint(point) {
   const lat = finite(point?.lat ?? point?.latitude);
   const lng = finite(point?.lon ?? point?.lng ?? point?.longitude);
   if (lat == null || lng == null) return null;
-  return [lng, lat];
+  return toLngLat(lng, lat);
+}
+
+/** Exact course id and [lng, lat] for a geometry request. Does not search by name. */
+export function courseGeometryTarget(course) {
+  if (!course || typeof course !== 'object') {
+    return { id: '', publicId: '', course_id: '', golf_intel_id: '', name: '', lat: null, lon: null, coordinates: null };
+  }
+  const publicId = String(course.publicId || course.golf_intel_id || course.golfIntelId || '').trim();
+  const rawId = String(course.course_id || course.courseId || course.id || '').trim();
+  const id = rawId || (publicId ? `gi-${publicId}` : '');
+  let lat = finite(course.lat ?? course.latitude);
+  let lon = finite(course.lon ?? course.lng ?? course.longitude);
+  const pairSource = course.coordinates || course.center || course.lngLat;
+  if (Array.isArray(pairSource) && pairSource.length >= 2) {
+    const pair = toLngLat(pairSource[0], pairSource[1]);
+    if (pair) {
+      lon = pair[0];
+      lat = pair[1];
+    }
+  } else if (lat != null && lon != null) {
+    const pair = toLngLat(lon, lat);
+    if (pair) {
+      lon = pair[0];
+      lat = pair[1];
+    }
+  }
+  const coordinates = lat != null && lon != null ? [lon, lat] : null;
+  return {
+    id,
+    publicId,
+    course_id: id,
+    golf_intel_id: publicId,
+    name: String(course.name || '').trim(),
+    city: course.city || '',
+    state: course.state || '',
+    lat,
+    lon,
+    coordinates,
+  };
 }
 
 function closeRing(ring) {
@@ -60,9 +112,8 @@ function closeRing(ring) {
 function pairsFromNumbers(nums) {
   const pairs = [];
   for (let index = 0; index + 1 < nums.length; index += 2) {
-    const lng = nums[index];
-    const lat = nums[index + 1];
-    if (Number.isFinite(lng) && Number.isFinite(lat)) pairs.push([lng, lat]);
+    const pair = toLngLat(nums[index], nums[index + 1]);
+    if (pair) pairs.push(pair);
   }
   return pairs;
 }
@@ -77,17 +128,14 @@ function normalizeCoords(node) {
       if (Number.isFinite(value)) nums.push(value);
     }
     if (nums.length < 2) return null;
-    if (nums.length < 4) return [nums[0], nums[1]];
+    if (nums.length < 4) return toLngLat(nums[0], nums[1]);
     const pairs = pairsFromNumbers(nums);
     return pairs.length ? pairs : null;
   }
   if (Array.isArray(node)) {
     if (node.length >= 2 && !Array.isArray(node[0]) && node[0] !== null && typeof node[0] !== 'object') {
       if (typeof node[0] === 'string' && /[\s,]/.test(String(node[0]).trim())) return normalizeCoords(node[0]);
-      const lng = Number(node[0]);
-      const lat = Number(node[1]);
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-      return [lng, lat];
+      return toLngLat(node[0], node[1]);
     }
     const next = [];
     for (const item of node) {
@@ -244,6 +292,7 @@ function catalogCourse(row) {
     country: row.country || '',
     lat: lat ?? undefined,
     lon: lon ?? undefined,
+    coordinates: lat != null && lon != null ? [lon, lat] : undefined,
     distanceMiles: distanceMiles ?? undefined,
     distanceKm: distanceKm ?? undefined,
     source: 'golf-intel',
