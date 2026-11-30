@@ -245,10 +245,14 @@ export function readLocalCompletedRounds() {
 
 function writeStored(rounds) {
   if (typeof localStorage === 'undefined') return;
-  const payload = JSON.stringify(rounds);
-  localStorage.setItem(COMPLETED_ROUNDS_KEY, payload);
-  localStorage.setItem(ROUND_HISTORY_KEY, payload);
-  window.dispatchEvent(new CustomEvent(COMPLETED_ROUNDS_EVENT));
+  try {
+    const payload = JSON.stringify(rounds);
+    localStorage.setItem(COMPLETED_ROUNDS_KEY, payload);
+    localStorage.setItem(ROUND_HISTORY_KEY, payload);
+    window.dispatchEvent(new CustomEvent(COMPLETED_ROUNDS_EVENT));
+  } catch {
+    // A full disk keeps the round in memory for this save call.
+  }
 }
 
 export function earnedAchievements(round, priorRounds = []) {

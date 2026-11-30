@@ -730,6 +730,7 @@ const handleStartCheckout = async () => {
               strokesGainedTotal={Number.isFinite(Number(roundSummary?.stats?.strokesGained)) ? String(roundSummary.stats.strokesGained) : null}
               girPercent={Number.isFinite(Number(roundSummary?.stats?.gir)) ? Number(roundSummary.stats.gir) : null}
               firPercent={Number.isFinite(Number(roundSummary?.stats?.fir)) ? Number(roundSummary.stats.fir) : null}
+              completedRound={roundSummary?.completedRound || null}
               topClubs={[]}
               onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
             />

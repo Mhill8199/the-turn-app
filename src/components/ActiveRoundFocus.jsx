@@ -5,6 +5,7 @@ import { resolveTtsLocale, speakCaddieCallout } from '../utils/wearableAndAudioC
 import { useLanguage } from '../i18n/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
+import { persistPostRound } from './PostRoundAnalyticsAndTrophies';
 
 function closestClub(clubs, playsLikeYards) {
   const list = Array.isArray(clubs) ? clubs : [];
@@ -60,6 +61,7 @@ export default function ActiveRoundFocus({
   handicap,
   scoreLabel = 'E',
   onEndRound,
+  onCaptureFinishedRound,
   onExitHome,
   onOpenScorecard,
   onRefreshCourse,
@@ -89,7 +91,7 @@ export default function ActiveRoundFocus({
   onOpenPaywall,
   children,
 }) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const proAccess = hasProAccess(profile);
   const { distanceUnit, formatDistance: formatUnitDistance, speedUnit, toggleDistanceUnit } = useUnits();
   const { lang, t } = useLanguage();
@@ -211,7 +213,11 @@ export default function ActiveRoundFocus({
           </button>
           <button
             type="button"
-            onClick={onEndRound}
+            onClick={() => {
+              const draft = onCaptureFinishedRound?.() || null;
+              const saved = draft ? persistPostRound(draft, user?.id) : null;
+              onEndRound?.(saved);
+            }}
             className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-white"
           >
             End

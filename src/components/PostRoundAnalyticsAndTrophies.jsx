@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import { useEffect } from 'react';
 import { Trophy, Award, Crosshair, Flame } from 'lucide-react';
 import SocialScorecardGenerator from './SocialScorecardGenerator';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
+import { saveCompletedRound } from '../utils/completedRounds';
+
+export function persistPostRound(round, userId) {
+  if (!round || typeof round !== 'object') return null;
+  return saveCompletedRound(round, userId);
+}
 
 function RadialGauge({ label, valueText, percent, strokeColor = '#10B981', sublabel }) {
   const radius = 34;
@@ -35,47 +41,21 @@ function RadialGauge({ label, valueText, percent, strokeColor = '#10B981', subla
   );
 }
 
-const TROPHY_CARDS = [
-  {
-    id: 'tr1',
-    title: 'First Break-80 Round',
-    course: 'Logged round',
-    rarity: 'PLATINUM FOIL',
-    gradient: 'from-emerald-400 via-teal-200 to-amber-300',
-  },
-  {
-    id: 'tr2',
-    title: 'Zero 3-Putts • 18 Holes',
-    course: 'Oak Valley Golf Club • 28 Putts',
-    rarity: 'TOUR GOLD',
-    gradient: 'from-amber-400 via-yellow-200 to-orange-400',
-  },
-  {
-    id: 'tr3',
-    title: 'Back-to-Back Birdies',
-    course: 'Glen Ivy Golf Club • Holes 14 & 15',
-    rarity: 'EMERALD EDITION',
-    gradient: 'from-emerald-500 via-lime-300 to-cyan-300',
-  },
-];
-
 export default function PostRoundAnalyticsAndTrophies({
   strokesGainedTotal = null,
   girPercent = null,
   firPercent = null,
   topClubs = [],
+  completedRound = null,
   onOpenPaywall,
 }) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const proAccess = hasProAccess(profile);
-  const [activeTrophyId, setActiveTrophyId] = useState(null);
+  const achievements = Array.isArray(completedRound?.achievements) ? completedRound.achievements : [];
 
-  const triggerHapticAndFlip = (id) => {
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([18, 30, 24]); // Tactile double-tap haptic pulse
-    }
-    setActiveTrophyId((prev) => (prev === id ? null : id));
-  };
+  useEffect(() => {
+    if (completedRound) persistPostRound(completedRound, user?.id);
+  }, [completedRound, user?.id]);
 
   return (
     <div className="space-y-5 pb-6">
@@ -147,40 +127,24 @@ export default function PostRoundAnalyticsAndTrophies({
       <section className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-extrabold uppercase tracking-wider flex items-center gap-1.5">
-            <Trophy size={15} style={{ color: '#D4AF37' }} /> Trophy Room (Tap for Foil & Haptics)
+            <Trophy size={15} style={{ color: '#D4AF37' }} /> Trophy Room
           </h3>
         </div>
 
         <div className="space-y-3">
-          {TROPHY_CARDS.map((card) => {
-            const inspected = activeTrophyId === card.id;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => triggerHapticAndFlip(card.id)}
-                className={`w-full text-left p-[2px] rounded-3xl bg-gradient-to-r ${card.gradient} transition-transform duration-300 ${
-                  inspected ? 'scale-[1.02] shadow-2xl' : 'scale-100'
-                }`}
-              >
-                <div className="p-4 rounded-[14px] bg-zinc-950/95 flex items-center justify-between">
-                  <div>
-                    <span className="text-[9px] font-mono font-black tracking-widest uppercase px-2 py-0.5 rounded bg-white/10" style={{ color: '#D4AF37' }}>
-                      {card.rarity}
-                    </span>
-                    <div className="text-base font-black text-white mt-1.5">{card.title}</div>
-                    <div className="text-xs text-zinc-400">{card.course}</div>
-                  </div>
-                  <Award
-                    size={32}
-                    className={`transition-transform duration-500 ${
-                      inspected ? 'rotate-12 text-amber-300' : 'text-zinc-500'
-                    }`}
-                  />
-                </div>
-              </button>
-            );
-          })}
+          {achievements.length ? achievements.map((card) => (
+            <div key={card.id} className="rounded-3xl border border-[#D4AF37]/60 bg-zinc-950/95 p-4 flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-mono font-black tracking-widest uppercase px-2 py-0.5 rounded bg-white/10" style={{ color: '#D4AF37' }}>
+                  {card.isNew ? 'NEW' : 'EARNED'}
+                </span>
+                <div className="text-base font-black text-white mt-1.5">{card.title}</div>
+              </div>
+              <Award size={32} style={{ color: '#D4AF37' }} />
+            </div>
+          )) : (
+            <p className="text-xs text-zinc-400">No achievements on this round.</p>
+          )}
         </div>
       </section>
 

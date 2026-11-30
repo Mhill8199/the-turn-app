@@ -44,6 +44,7 @@ import { placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
 import { courseGeometryTarget, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
+import { persistPostRound } from '../components/PostRoundAnalyticsAndTrophies';
 import CoursesHub from './CoursesHub';
 import { useUnits } from '../utils/distanceUnits';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -442,6 +443,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   const [holeView, setHoleView] = useState('hole');
   const [strategyOpen, setStrategyOpen] = useState(false);
   const roundActionsRef = useRef(null);
+  const finishDraftRef = useRef(null);
   const consumedLaunchRef = useRef('');
   const [pinTarget, setPinTarget] = useState(null);
   const [trips, setTrips] = useState(() => loadTripQueue());
@@ -1485,6 +1487,57 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       : 0;
     const swingCount = (shotLog[shotKey] || []).length;
     const livePin = Number.isFinite(Number(liveYards?.pinYards)) ? Number(liveYards.pinYards) : null;
+    const captureFinishedRound = () => {
+      if (finishDraftRef.current?.id && finishDraftRef.current.courseId === (activeCourse.id || '')) {
+        return finishDraftRef.current;
+      }
+      const scale = (!officialTees.length && !golfIntelCourse) ? (Number(activeTee.mult) || 1) : 1;
+      const holeScores = scores[activeCourse.id] || {};
+      const holes = layoutHoles.map((hole) => {
+        const entry = holeScores[hole.number] ?? holeScores[String(hole.number)];
+        const recorded = entry != null && (
+          typeof entry === 'number'
+          || Boolean(entry.statsRecorded)
+          || Number.isFinite(Number(entry.strokes))
+        );
+        const score = !recorded
+          ? null
+          : (typeof entry === 'number'
+            ? Number(entry)
+            : (Number.isFinite(Number(entry.strokes)) ? Number(entry.strokes) : null));
+        const putts = recorded && entry && typeof entry === 'object' && Number.isFinite(Number(entry.putts))
+          ? Number(entry.putts)
+          : null;
+        const par = knownScore(hole.par);
+        const rawYards = knownScore(hole.yards);
+        const yards = rawYards == null ? null : Math.round(rawYards * scale);
+        let gir = null;
+        let fir = null;
+        if (recorded && entry && typeof entry === 'object') {
+          if (entry.girRecorded) gir = Boolean(entry.gir);
+          else if (score != null && putts != null && par != null) gir = score - putts <= par - 2;
+          const rawFir = entry.fir === true ? 'hit' : entry.fir;
+          if (entry.firRecorded && rawFir && rawFir !== 'na') fir = rawFir === 'hit' ? 'hit' : String(rawFir);
+        }
+        return { number: hole.number, par, yards, score, putts, gir, fir };
+      });
+      const city = String(activeCourse.city || courseGeometry?.city || '').trim();
+      const state = String(activeCourse.state || courseGeometry?.state || '').trim();
+      const name = String(activeCourse.name || '').trim();
+      const placeholder = !name || name === 'Select a Golf Course...' || name === 'Saved course';
+      const draft = {
+        id: `${activeCourse.id || 'round'}:${Date.now()}`,
+        courseId: activeCourse.id || '',
+        courseName: placeholder ? '' : name,
+        city: city === 'Location Pending' ? '' : city,
+        state: state === 'Location Pending' ? '' : state,
+        playedAt: new Date().toISOString(),
+        teeBox: String(activeTee.label || activeTee.id || '').trim(),
+        holes,
+      };
+      finishDraftRef.current = draft;
+      return draft;
+    };
     return (
       <>
       <ActiveRoundFocus
@@ -1503,7 +1556,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         scoreLabel={scoreToParLabel(relPar, holesLogged)}
         onExitHome={() => onExitHome?.()}
         onOpenScorecard={() => setScorecardDrawerOpen(true)}
-        onEndRound={() => {
+        onCaptureFinishedRound={captureFinishedRound}
+        onEndRound={(saved) => {
           setPinTarget(null);
           setHoleView('hole');
           setStrategyOpen(false);
@@ -1516,46 +1570,24 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           };
           Object.values(shotLog).forEach((rows) => (rows || []).forEach(pushShot));
           measuredShots.forEach(pushShot);
-          const holeScores = scores[activeCourse.id] || {};
-          let score = 0;
-          let putts = 0;
-          let scored = 0;
-          let girHits = 0;
-          let girKnown = 0;
-          let firHits = 0;
-          let firKnown = 0;
+          const record = persistPostRound(saved?.id ? saved : captureFinishedRound(), user?.id);
           let missLeft = 0;
           let missRight = 0;
-          Object.values(holeScores).forEach((entry) => {
-            if (!entry || typeof entry !== 'object') return;
-            if (entry.statsRecorded && Number.isFinite(Number(entry.strokes))) {
-              score += Number(entry.strokes);
-              putts += Number(entry.putts) || 0;
-              scored += 1;
-            }
-            if (entry.girRecorded) {
-              girKnown += 1;
-              if (entry.gir) girHits += 1;
-            }
-            if (entry.firRecorded && entry.fir && entry.fir !== 'na') {
-              firKnown += 1;
-              if (entry.fir === 'hit') firHits += 1;
-              if (entry.fir === 'left') missLeft += 1;
-              if (entry.fir === 'right') missRight += 1;
-            }
+          (record?.holes || []).forEach((hole) => {
+            if (hole.fir === 'left') missLeft += 1;
+            if (hole.fir === 'right') missRight += 1;
           });
           const stats = {};
-          if (scored > 0) {
-            stats.score = score;
-            stats.putts = putts;
-          }
-          if (girKnown > 0) stats.gir = Math.round((girHits / girKnown) * 100);
-          if (firKnown > 0) stats.fir = Math.round((firHits / firKnown) * 100);
+          if (record?.gross != null) stats.score = record.gross;
+          if (record?.putts != null) stats.putts = record.putts;
+          if (record?.girPct != null) stats.gir = record.girPct;
+          if (record?.firPct != null) stats.fir = record.firPct;
           if (missLeft > 0 || missRight > 0) stats.misses = { left: missLeft, right: missRight };
           const summary = {
-            roundId: `${activeCourse.id}:${Date.now()}`,
+            roundId: record?.id,
             shots,
             stats,
+            completedRound: record,
           };
           if (onRoundFinished) onRoundFinished(summary);
           else setIsRoundActive(false);
