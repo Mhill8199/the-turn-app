@@ -179,22 +179,44 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        <div className="flex rounded-xl p-1 border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+        <div className="flex flex-col gap-2">
           <button
             onClick={() => handleModeSwitch('easy')}
-            className={`flex-1 min-h-[44px] py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-              mode === 'easy' ? 'bg-emerald-700 text-white shadow-sm' : ''
-            }`}
+            className="min-h-[44px] py-2.5 px-3 rounded-xl text-left border transition"
+            style={
+              mode === 'easy'
+                ? { backgroundColor: '#10B981', borderColor: '#10B981', color: '#ffffff' }
+                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: '#10B981' }
+            }
           >
-            <Sparkles size={14} /> Easy
+            <span className="flex items-center gap-1.5 text-xs font-semibold">
+              <Sparkles size={14} /> Quick-Shed
+            </span>
+            <span
+              className="block text-[11px] mt-1 leading-snug font-normal"
+              style={{ color: mode === 'easy' ? 'rgba(255,255,255,0.92)' : 'var(--text-secondary)' }}
+            >
+              Quarter-zips & vests that pack fast as temps rise
+            </span>
           </button>
           <button
             onClick={() => handleModeSwitch('hard')}
-            className={`flex-1 min-h-[44px] py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-              mode === 'hard' ? 'bg-emerald-700 text-white shadow-sm' : ''
-            }`}
+            className="min-h-[44px] py-2.5 px-3 rounded-xl text-left border transition"
+            style={
+              mode === 'hard'
+                ? { backgroundColor: '#D4AF37', borderColor: '#D4AF37', color: '#0B0D0C' }
+                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: '#D4AF37' }
+            }
           >
-            <Sliders size={14} /> Hard {!isPro && <Lock size={11} className="opacity-75" />}
+            <span className="flex items-center gap-1.5 text-xs font-semibold">
+              <Sliders size={14} /> Stay-On {!isPro && <Lock size={11} className="opacity-75" />}
+            </span>
+            <span
+              className="block text-[11px] mt-1 leading-snug font-normal"
+              style={{ color: mode === 'hard' ? 'rgba(11,13,12,0.8)' : 'var(--text-secondary)' }}
+            >
+              Pullovers & heavy layers built to wear all 18
+            </span>
           </button>
         </div>
 
