@@ -50,7 +50,7 @@ function esriStyle() {
       'esri-imagery': { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, attribution: 'Esri, Maxar, Earthstar Geographics' },
     },
     layers: [
-      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#0B0D0C' } },
+      { id: 'esri-basemap-color', type: 'background', paint: { 'background-color': '#090A0B' } },
       { id: 'esri-imagery', type: 'raster', source: 'esri-imagery' },
     ],
   };

@@ -303,7 +303,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           type="button"
           onClick={() => setWarmupOpen(true)}
           className="min-h-[44px] shrink-0 rounded-full px-4 text-sm font-semibold"
-          style={{ color: 'var(--accent-gold)', border: '1px solid #D4AF37', backgroundColor: 'var(--bg-canvas)' }}
+          style={{ color: 'var(--accent-gold)', border: '1px solid var(--accent-gold)', backgroundColor: 'var(--bg-canvas)' }}
         >
           Round Warm-Up
         </button>
