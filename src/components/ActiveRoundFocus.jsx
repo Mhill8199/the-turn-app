@@ -248,7 +248,19 @@ export default function ActiveRoundFocus({
           className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md"
         >
           <Map size={14} className="mx-auto text-[#10B981]" />
-          GREEN MAP
+          Green Map
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setGreenOpen(false);
+            setStrategyOpen(false);
+            onViewChange?.('hole');
+            onStrategyChange?.(false);
+          }}
+          className="pointer-events-auto min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1 text-[10px] font-semibold backdrop-blur-md"
+        >
+          Full Hole
         </button>
         <button
           type="button"
@@ -266,8 +278,8 @@ export default function ActiveRoundFocus({
           <p className="mt-1 text-xs text-white/80">
             {pinTendency ? pinTendency : 'Pin tendency unavailable'}
           </p>
-          <button type="button" onClick={openGreen} className="mt-2 min-h-[44px] text-xs font-semibold text-white">
-            Back to hole
+          <button type="button" onClick={() => { setGreenOpen(false); onViewChange?.('hole'); }} className="mt-2 min-h-[44px] text-xs font-semibold text-white">
+            Full Hole
           </button>
         </div>
       ) : null}

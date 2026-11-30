@@ -385,6 +385,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   const [courseGeometry, setCourseGeometry] = useState(null);
   const [liveYards, setLiveYards] = useState(null);
   const [shotLog, setShotLog] = useState({});
+  const [measuredShots, setMeasuredShots] = useState([]);
   const [holeView, setHoleView] = useState('hole');
   const [strategyOpen, setStrategyOpen] = useState(false);
   const roundActionsRef = useRef(null);
@@ -1075,6 +1076,11 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       fir: patch.fir ?? currentStat.fir,
       gir: patch.gir !== undefined ? patch.gir : autoGir,
       driveYards: patch.driveYards ?? currentStat.driveYards ?? null,
+      driveClub: patch.driveClub ?? currentStat.driveClub ?? null,
+      statsRecorded: currentStat.statsRecorded || patch.strokes != null || patch.putts != null,
+      firRecorded: currentStat.firRecorded || patch.fir != null,
+      girRecorded: currentStat.girRecorded || Object.prototype.hasOwnProperty.call(patch, 'gir'),
+      driveRecorded: currentStat.driveRecorded || patch.driveRecorded === true,
     };
 
     setScores((prev) => ({
@@ -1120,7 +1126,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         const yards = calcGpsYards(shotStartGps.lat, shotStartGps.lon, pos.coords.latitude, pos.coords.longitude);
         const measured = { yards, club: shotStartGps.club, hole: shotStartGps.hole };
         setLastMeasuredShot(measured);
-        updateHoleStat({ driveYards: yards });
+        setMeasuredShots((prev) => [...prev, measured]);
+        updateHoleStat({ driveYards: yards, driveClub: measured.club, driveRecorded: true });
         setShotStartGps(null);
         setTrackingShot(false);
       },
@@ -1388,7 +1395,57 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
           setPinTarget(null);
           setHoleView('hole');
           setStrategyOpen(false);
-          if (onRoundFinished) onRoundFinished();
+          const shots = [];
+          const pushShot = (shot) => {
+            const yards = Number(shot?.yards);
+            const club = shot?.club || shot?.club_type;
+            if (!club || !Number.isFinite(yards) || yards <= 0) return;
+            shots.push({ club, yards });
+          };
+          Object.values(shotLog).forEach((rows) => (rows || []).forEach(pushShot));
+          measuredShots.forEach(pushShot);
+          const holeScores = scores[activeCourse.id] || {};
+          let score = 0;
+          let putts = 0;
+          let scored = 0;
+          let girHits = 0;
+          let girKnown = 0;
+          let firHits = 0;
+          let firKnown = 0;
+          let missLeft = 0;
+          let missRight = 0;
+          Object.values(holeScores).forEach((entry) => {
+            if (!entry || typeof entry !== 'object') return;
+            if (entry.statsRecorded && Number.isFinite(Number(entry.strokes))) {
+              score += Number(entry.strokes);
+              putts += Number(entry.putts) || 0;
+              scored += 1;
+            }
+            if (entry.girRecorded) {
+              girKnown += 1;
+              if (entry.gir) girHits += 1;
+            }
+            if (entry.firRecorded && entry.fir && entry.fir !== 'na') {
+              firKnown += 1;
+              if (entry.fir === 'hit') firHits += 1;
+              if (entry.fir === 'left') missLeft += 1;
+              if (entry.fir === 'right') missRight += 1;
+            }
+          });
+          const stats = {};
+          if (scored > 0) {
+            stats.score = score;
+            stats.putts = putts;
+          }
+          if (girKnown > 0) stats.gir = Math.round((girHits / girKnown) * 100);
+          if (firKnown > 0) stats.fir = Math.round((firHits / firKnown) * 100);
+          if (missLeft > 0 || missRight > 0) stats.misses = { left: missLeft, right: missRight };
+          const summary = {
+            roundId: `${activeCourse.id}:${Date.now()}`,
+            shots,
+            stats,
+          };
+          if (onRoundFinished) onRoundFinished(summary);
           else setIsRoundActive(false);
         }}
         centerYards={Number.isFinite(Number(liveYards?.centerYards)) ? Number(liveYards.centerYards) : activeHole.yards}

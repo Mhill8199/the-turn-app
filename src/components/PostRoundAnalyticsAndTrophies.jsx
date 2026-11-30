@@ -58,13 +58,10 @@ const TROPHY_CARDS = [
 ];
 
 export default function PostRoundAnalyticsAndTrophies({
-  strokesGainedTotal = '+2.4',
-  girPercent = 61,
-  firPercent = 71,
-  topClubs = [
-    { club: 'Vokey SM9 58° D-Grind', proximity: '11 ft avg', strokesGained: '+1.4 SG' },
-    { club: '6 Iron (175y Stock)', proximity: '83% GIR', strokesGained: '+0.9 SG' },
-  ],
+  strokesGainedTotal = null,
+  girPercent = null,
+  firPercent = null,
+  topClubs = [],
 }) {
   const [activeTrophyId, setActiveTrophyId] = useState(null);
 
@@ -89,29 +86,30 @@ export default function PostRoundAnalyticsAndTrophies({
         <div className="grid grid-cols-3 gap-2.5">
           <RadialGauge
             label="Strokes Gained"
-            valueText={strokesGainedTotal}
-            percent={78}
+            valueText={strokesGainedTotal == null ? '—' : strokesGainedTotal}
+            percent={0}
             strokeColor="#10B981"
-            sublabel="Total Round"
+            sublabel={strokesGainedTotal == null ? 'Not recorded' : 'Total Round'}
           />
           <RadialGauge
             label="Greens (GIR)"
-            valueText={`${girPercent}%`}
-            percent={girPercent}
+            valueText={girPercent == null ? '—' : `${girPercent}%`}
+            percent={girPercent == null ? 0 : girPercent}
             strokeColor="#38BDF8"
-            sublabel="11 / 18 Holes"
+            sublabel={girPercent == null ? 'Not recorded' : 'Recorded holes'}
           />
           <RadialGauge
             label="Fairways (FIR)"
-            valueText={`${firPercent}%`}
-            percent={firPercent}
+            valueText={firPercent == null ? '—' : `${firPercent}%`}
+            percent={firPercent == null ? 0 : firPercent}
             strokeColor="#F59E0B"
-            sublabel="10 / 14 Drives"
+            sublabel={firPercent == null ? 'Not recorded' : 'Recorded drives'}
           />
         </div>
       </section>
 
       {/* Top-Two Clubs Highlight */}
+      {topClubs.length > 0 ? (
       <section className="p-4 rounded-3xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
         <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
           <Flame size={14} /> Top-Two Money Clubs Today
@@ -128,6 +126,7 @@ export default function PostRoundAnalyticsAndTrophies({
           ))}
         </div>
       </section>
+      ) : null}
 
       {/* 3D Foil Trophy Room Cards */}
       <section className="space-y-2.5">

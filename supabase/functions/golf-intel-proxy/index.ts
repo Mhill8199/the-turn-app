@@ -125,20 +125,16 @@ function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number) 
 function normalizeCoords(node: unknown): unknown {
   if (typeof node === 'string') {
     const parts = node.trim().split(/[\s,]+/).filter(Boolean);
-    if (parts.length < 2) return null;
     const nums: number[] = [];
     for (const part of parts) {
       const value = Number(part);
-      if (!Number.isFinite(value)) return null;
-      nums.push(value);
+      if (Number.isFinite(value)) nums.push(value);
     }
-    if (nums.length === 2) return [nums[0], nums[1]];
-    if (nums.length >= 4 && nums.length % 2 === 0) {
-      const pairs: LngLat[] = [];
-      for (let index = 0; index < nums.length; index += 2) pairs.push([nums[index], nums[index + 1]]);
-      return pairs;
-    }
-    return null;
+    if (nums.length < 2) return null;
+    if (nums.length < 4) return [nums[0], nums[1]];
+    const pairs: LngLat[] = [];
+    for (let index = 0; index + 1 < nums.length; index += 2) pairs.push([nums[index], nums[index + 1]]);
+    return pairs.length ? pairs : null;
   }
   if (Array.isArray(node)) {
     if (node.length >= 2 && !Array.isArray(node[0]) && node[0] !== null && typeof node[0] !== 'object') {

@@ -36,6 +36,7 @@ export default function AccountSettings({
   onToggleUnits = () => {},
   onToggleDaylight = () => {},
   onSaveProfile = async () => {},
+  onUpdateProfile,
   onOpenStudentPass = () => {},
   studentPass = null,
 }) {
@@ -69,7 +70,8 @@ export default function AccountSettings({
   const saveProfileFields = async (partial) => {
     setSaving(true);
     try {
-      await onSaveProfile?.(partial);
+      const updateProfile = onUpdateProfile || onSaveProfile || (async () => {});
+      await updateProfile(partial);
       setNotice('Saved on this device.');
     } catch {
       setNotice('Saved on this device.');
@@ -96,7 +98,7 @@ export default function AccountSettings({
   const passActive = Boolean(studentPass?.verified);
 
   return (
-    <div className="space-y-4 pb-4 text-white">
+    <div className="min-h-full space-y-4 bg-[#0B0D0C] pb-4 text-white">
       <button
         type="button"
         onClick={() => onBack?.()}

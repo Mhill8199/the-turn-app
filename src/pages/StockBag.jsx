@@ -45,6 +45,8 @@ export default function StockBag({ clubs, setClubs }) {
       .eq('user_id', user.id)
       .order('sort_order', { ascending: true })
       .then(({ data }) => {
+        const revision = Number(localStorage.getItem('the-turn-bag-rev') || 0);
+        if (revision > 0) return;
         if (data && data.length > 0) setClubs(data);
       });
   }, [user?.id, setClubs]);

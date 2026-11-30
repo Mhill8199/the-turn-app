@@ -49,32 +49,44 @@ function pairFromPoint(point) {
   return [lng, lat];
 }
 
-/** Defensive copy of the edge-function walker. "-117.502953 33.812649" -> [-117.502953, 33.812649]. */
+function closeRing(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return ring || [];
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (!first || !last || first[0] !== last[0] || first[1] !== last[1]) return [...ring, [first[0], first[1]]];
+  return ring;
+}
+
+function pairsFromNumbers(nums) {
+  const pairs = [];
+  for (let index = 0; index + 1 < nums.length; index += 2) {
+    const lng = nums[index];
+    const lat = nums[index + 1];
+    if (Number.isFinite(lng) && Number.isFinite(lat)) pairs.push([lng, lat]);
+  }
+  return pairs;
+}
+
+/** "-117.502953 33.812649" -> [lng, lat]. Longer strings become [lng, lat] rings. Non-finite tokens are dropped. */
 function normalizeCoords(node) {
   if (typeof node === 'string') {
     const parts = node.trim().split(/[\s,]+/).filter(Boolean);
-    if (parts.length < 2) return null;
     const nums = [];
     for (const part of parts) {
       const value = Number(part);
-      if (!Number.isFinite(value)) return null;
-      nums.push(value);
+      if (Number.isFinite(value)) nums.push(value);
     }
-    if (nums.length === 2) return [nums[0], nums[1]];
-    if (nums.length >= 4 && nums.length % 2 === 0) {
-      const pairs = [];
-      for (let index = 0; index < nums.length; index += 2) pairs.push([nums[index], nums[index + 1]]);
-      return pairs;
-    }
-    return null;
+    if (nums.length < 2) return null;
+    if (nums.length < 4) return [nums[0], nums[1]];
+    const pairs = pairsFromNumbers(nums);
+    return pairs.length ? pairs : null;
   }
   if (Array.isArray(node)) {
     if (node.length >= 2 && !Array.isArray(node[0]) && node[0] !== null && typeof node[0] !== 'object') {
-      if (typeof node[0] === 'string' && /[\s,]/.test(node[0].trim())) return normalizeCoords(node[0]);
-      const lng = typeof node[0] === 'number' ? node[0] : Number(node[0]);
-      const lat = typeof node[1] === 'number' ? node[1] : Number(node[1]);
+      if (typeof node[0] === 'string' && /[\s,]/.test(String(node[0]).trim())) return normalizeCoords(node[0]);
+      const lng = Number(node[0]);
+      const lat = Number(node[1]);
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-      if (typeof node[0] === 'number' && typeof node[1] === 'number') return [node[0], node[1]];
       return [lng, lat];
     }
     const next = [];
@@ -84,7 +96,7 @@ function normalizeCoords(node) {
       if (typeof item === 'string' && Array.isArray(normalized) && Array.isArray(normalized[0])) next.push(...normalized);
       else next.push(normalized);
     }
-    return next;
+    return next.length ? next : null;
   }
   if (node && typeof node === 'object') {
     if ('coordinates' in node) return { ...node, coordinates: normalizeCoords(node.coordinates) };
@@ -93,16 +105,48 @@ function normalizeCoords(node) {
   return node;
 }
 
+function pushRing(rings, value) {
+  if (!Array.isArray(value) || value.length < 3) return;
+  if (!Array.isArray(value[0])) return;
+  if (Array.isArray(value[0][0])) {
+    value.forEach((child) => pushRing(rings, child));
+    return;
+  }
+  const ring = value.map(asPair).filter(Boolean);
+  if (ring.length >= 3) rings.push(closeRing(ring));
+}
+
+/** Closed Polygon or MultiPolygon rings of [lng, lat]. Points stay points. */
+export function ringsAsLngLat(value) {
+  const normalized = normalizeCoords(value);
+  if (!normalized) return [];
+  const rings = [];
+  if (Array.isArray(normalized)) {
+    pushRing(rings, normalized);
+    return rings;
+  }
+  if (typeof normalized !== 'object') return [];
+  if (normalized.type === 'Feature') return ringsAsLngLat(normalized.geometry);
+  if (normalized.type === 'FeatureCollection') {
+    for (const feature of normalized.features || []) rings.push(...ringsAsLngLat(feature));
+    return rings;
+  }
+  if (normalized.type === 'Polygon' || normalized.type === 'MultiPolygon' || normalized.coordinates) {
+    pushRing(rings, normalized.coordinates);
+  }
+  return rings;
+}
+
+function asClosedGeometry(value) {
+  if (value == null) return value;
+  const rings = ringsAsLngLat(value);
+  if (!rings.length) return normalizeCoords(value);
+  if (rings.length === 1) return { type: 'Polygon', coordinates: [rings[0]] };
+  return { type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) };
+}
+
 function geometryRings(geo) {
-  const normalized = normalizeCoords(geo);
-  if (!normalized || typeof normalized !== 'object') return [];
-  if (normalized.type === 'Polygon' && Array.isArray(normalized.coordinates)) {
-    return Array.isArray(normalized.coordinates[0]) ? [normalized.coordinates[0]] : [];
-  }
-  if (normalized.type === 'MultiPolygon' && Array.isArray(normalized.coordinates)) {
-    return normalized.coordinates.map((poly) => poly?.[0]).filter((ring) => Array.isArray(ring));
-  }
-  return [];
+  return ringsAsLngLat(geo);
 }
 
 function centroidOfRing(ring) {
@@ -129,11 +173,11 @@ function firstCentroid(rings) {
 
 function normalizeHole(hole) {
   if (!hole || typeof hole !== 'object') return hole;
-  const tee = hole.tee ? normalizeCoords(hole.tee) : hole.tee;
-  const fairway = hole.fairway ? normalizeCoords(hole.fairway) : hole.fairway;
-  const green = hole.green ? normalizeCoords(hole.green) : hole.green;
-  const bunkers = hole.bunkers ? normalizeCoords(hole.bunkers) : hole.bunkers;
-  const penalty = hole.penalty_areas ? normalizeCoords(hole.penalty_areas) : hole.penalty_areas;
+  const tee = hole.tee ? asClosedGeometry(hole.tee) : hole.tee;
+  const fairway = hole.fairway ? asClosedGeometry(hole.fairway) : hole.fairway;
+  const green = hole.green ? asClosedGeometry(hole.green) : hole.green;
+  const bunkers = hole.bunkers ? asClosedGeometry(hole.bunkers) : hole.bunkers;
+  const penalty = hole.penalty_areas ? asClosedGeometry(hole.penalty_areas) : hole.penalty_areas;
   return {
     ...hole,
     tee,

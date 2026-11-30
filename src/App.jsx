@@ -15,6 +15,7 @@ import CoursesHub from './pages/CoursesHub';
 import RoundStart from './components/RoundStart';
 import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
+import { BAG_EVENT, settleRoundBag } from './utils/clubBag';
 import FoursomeHub from './pages/FoursomeHub';
 import AccountSettings from './pages/AccountSettings';
 import AuthModal from './components/AuthModal';
@@ -83,8 +84,33 @@ function tabFromLocation() {
   if (path === '/courses') return { tab: 'courses', socialView };
   if (path === '/social' || path === '/foursome') return { tab: 'social', socialView };
   if (path === '/clubs' || path === '/prep' || path === '/fit') return { tab: 'clubs', socialView };
-  if (path === '/account') return { tab: 'account', socialView };
+  if (path === '/account' || path === '/settings') return { tab: path === '/settings' ? 'settings' : 'account', socialView };
   return { tab: 'player', socialView };
+}
+
+class AccountSettingsBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="min-h-[50vh] bg-[#0B0D0C] text-white">
+          <button type="button" onClick={() => this.props.onBack?.()} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[#10B981]">
+            ← Player
+          </button>
+          <p className="mt-3 text-sm text-white/70">Settings could not open. Your round and account are unchanged.</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function readSavedCourseName() {
@@ -123,6 +149,7 @@ export default function App() {
   const [tokenStatus, setTokenStatus] = useState('');
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
+  const [roundSummary, setRoundSummary] = useState(null);
   const [clubs, setClubs] = useState(() => {
     try {
       const saved = localStorage.getItem('the-turn-bag');
@@ -175,6 +202,14 @@ export default function App() {
     if (path === '/play' || path === '/cart-hud') {
       window.history.replaceState({}, '', '/');
     }
+  }, []);
+
+  useEffect(() => {
+    const onBag = (event) => {
+      if (Array.isArray(event.detail)) setClubs(event.detail);
+    };
+    window.addEventListener(BAG_EVENT, onBag);
+    return () => window.removeEventListener(BAG_EVENT, onBag);
   }, []);
 
   useEffect(() => {
@@ -348,6 +383,7 @@ const handleStartCheckout = async () => {
       courses: '/courses',
       social: '/social',
       account: '/account',
+      settings: '/account',
     };
     const path = paths[tab] || '/';
     const search = params.toString();
@@ -475,7 +511,14 @@ const handleStartCheckout = async () => {
             onActiveHole={setCourseHole}
             onOpenSocial={() => goTo('social', 'tees')}
             onExitHome={() => leaveRound()}
-            onRoundFinished={() => leaveRound({ end: true })}
+            onRoundFinished={(summary) => {
+              if (summary && typeof summary === 'object') {
+                setRoundSummary(summary);
+                const next = settleRoundBag(clubs, summary, { userId: user?.id });
+                if (Array.isArray(next)) setClubs(next);
+              }
+              leaveRound({ end: true });
+            }}
             onOpenCourses={() => goTo('courses')}
             launchRequest={socialLaunch}
             onLaunchConsumed={() => setSocialLaunch(null)}
@@ -534,22 +577,25 @@ const handleStartCheckout = async () => {
             onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
           />
         )}
-        {!isRoundActive && activeTab === 'account' ? (
-          <AccountSettings
-            user={user || null}
-            profile={profile || null}
-            homeCourse={readHomeCourse()}
-            unitSystem={distanceUnit || 'yds'}
-            daylightMode={theme || 'dark'}
-            language={lang || 'en'}
-            onSignOut={() => signOut?.()}
-            onBack={() => goTo('player')}
-            onToggleUnits={toggleDistanceUnit}
-            onToggleDaylight={toggleTheme}
-            onSaveProfile={saveProfile}
-            onOpenStudentPass={() => setStudentPassOpen(true)}
-            studentPass={studentPass}
-          />
+        {!isRoundActive && (activeTab === 'account' || activeTab === 'settings') ? (
+          <AccountSettingsBoundary onBack={() => goTo('player')}>
+            <AccountSettings
+              user={user || null}
+              profile={profile || null}
+              homeCourse={readHomeCourse() || null}
+              unitSystem={distanceUnit || 'yds'}
+              daylightMode={theme || 'dark'}
+              language={lang || 'en'}
+              onSignOut={() => { signOut?.(); }}
+              onBack={() => goTo('player')}
+              onToggleUnits={toggleDistanceUnit}
+              onToggleDaylight={toggleTheme}
+              onUpdateProfile={saveProfile || (async () => {})}
+              onSaveProfile={saveProfile || (async () => {})}
+              onOpenStudentPass={() => setStudentPassOpen(true)}
+              studentPass={studentPass}
+            />
+          </AccountSettingsBoundary>
         ) : null}
 
         <div className={`text-center pt-1 flex flex-col items-center gap-2 ${isRoundActive ? 'hidden' : 'pb-28'}`}>
@@ -624,7 +670,12 @@ const handleStartCheckout = async () => {
                 <X size={18} />
               </button>
             </div>
-            <PostRoundAnalyticsAndTrophies />
+            <PostRoundAnalyticsAndTrophies
+              strokesGainedTotal={Number.isFinite(Number(roundSummary?.stats?.strokesGained)) ? String(roundSummary.stats.strokesGained) : null}
+              girPercent={Number.isFinite(Number(roundSummary?.stats?.gir)) ? Number(roundSummary.stats.gir) : null}
+              firPercent={Number.isFinite(Number(roundSummary?.stats?.fir)) ? Number(roundSummary.stats.fir) : null}
+              topClubs={[]}
+            />
           </div>
         </div>
       )}

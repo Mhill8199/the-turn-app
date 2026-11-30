@@ -346,7 +346,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         </div>
         <button
           type="button"
-          onClick={onOpenAccount}
+          onClick={() => onOpenAccount?.('account')}
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10 bg-[#131715] active:scale-[0.98]"
           aria-label="Settings"
         >

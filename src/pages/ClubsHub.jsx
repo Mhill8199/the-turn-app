@@ -1,7 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Lock, Minus, Pencil, Plus } from 'lucide-react';
 import PrepWardrobe from './PrepWardrobe';
 import StockBag from './StockBag';
-import { useUnits } from '../utils/distanceUnits';
+import { useAuth } from '../context/AuthContext';
+import { BAG_EVENT, readPerformance, writeBag } from '../utils/clubBag';
+import { useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
 
 const EM = '\u2014';
 const TABS = ['Distance', 'Performance', 'Course Fit'];
@@ -102,10 +105,21 @@ function SgRow({ club, maxAbs }) {
   );
 }
 
+const EMPTY_SHOTS = 'Play a round to log live shot distances & performance trends';
+
 export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPaywall }) {
+  const { user } = useAuth();
   const { distanceUnit, formatDistance } = useUnits();
   const [tab, setTab] = useState('Distance');
   const [mode, setMode] = useState('distance');
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [performance, setPerformance] = useState(() => readPerformance());
+  useEffect(() => {
+    const sync = () => setPerformance(readPerformance());
+    window.addEventListener(BAG_EVENT, sync);
+    return () => window.removeEventListener(BAG_EVENT, sync);
+  }, []);
   const bag = Array.isArray(clubs) ? clubs : [];
   const ranked = useMemo(
     () => [...bag].sort((a, b) => (finite(b.carry_yards) || 0) - (finite(a.carry_yards) || 0)),
@@ -118,6 +132,34 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
   const attention = [...withSg].reverse().filter((club) => !weapons.includes(club)).slice(0, 3);
   const attentionRows = attention.length ? attention : (withSg.length > 3 ? withSg.slice(-3) : []);
   const maxAbs = withSg.reduce((max, club) => Math.max(max, Math.abs(sgOf(club) || 0)), 0);
+  const anyShots = ranked.some((club) => (shotCount(club) || 0) > 0);
+  const meters = distanceUnit === 'm';
+  const toDisplay = (yards) => {
+    const number = finite(yards);
+    if (number == null) return '';
+    return String(Math.round(meters ? number * YARDS_TO_METERS : number));
+  };
+  const fromDisplay = (text) => {
+    const number = Number(text);
+    if (!Number.isFinite(number)) return null;
+    return meters ? number / YARDS_TO_METERS : number;
+  };
+  const commitBag = (next) => {
+    setClubs?.(next);
+    writeBag(next, { userId: user?.id, performance: readPerformance() });
+  };
+  const saveCarry = (club, text) => {
+    const yards = fromDisplay(text);
+    if (yards == null) return;
+    const baseline = finite(club.carry_yards);
+    const total = finite(club.total_yards);
+    commitBag(bag.map((item) => {
+      if ((item.id || shortName(item)) !== (club.id || shortName(club))) return item;
+      const next = { ...item, carry_yards: Math.round(yards) };
+      if (baseline != null && total != null) next.total_yards = Math.round(total + (next.carry_yards - baseline));
+      return next;
+    }));
+  };
 
   return (
     <div className="space-y-4 pb-4 text-white">
@@ -144,6 +186,9 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
               </button>
             ))}
           </div>
+          {!anyShots && ranked.length > 0 ? (
+            <p className="text-sm text-white/70">{EMPTY_SHOTS}</p>
+          ) : null}
           {ranked.length === 0 ? (
             <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
               No clubs in the bag yet. Add one below.
@@ -152,8 +197,11 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
             const yards = yardOf(club);
             const shots = shotCount(club);
             const width = yards == null || !maxYard ? 0 : Math.max(6, (yards / maxYard) * 100);
+            const rowId = club.id || shortName(club);
+            const editing = editingId === rowId;
+            const locked = Boolean(club.fitting_locked);
             return (
-              <article key={club.id || shortName(club)} className="rounded-3xl border border-white/10 bg-[#131715] px-3 py-3">
+              <article key={rowId} className="rounded-3xl border border-white/10 bg-[#131715] px-3 py-3">
                 <div className="flex min-h-[44px] items-center gap-3">
                   <div className="w-12 text-sm font-bold">{shortName(club)}</div>
                   <div className="min-w-0 flex-1">
@@ -163,20 +211,74 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
                     </div>
                     <div className="num-display mt-1 text-[11px] text-white/60">{dispersion(club, distanceUnit)}</div>
                   </div>
-                  <div className="num-display text-xl font-bold">{yards == null ? EM : formatDistance(yards)}</div>
+                  {editing ? (
+                    <div className="flex items-center gap-1">
+                      <button type="button" aria-label={`Decrease ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) - 1))}><Minus size={14} /></button>
+                      <input
+                        inputMode="decimal"
+                        aria-label={`${shortName(club)} stock yardage`}
+                        className="h-11 w-16 rounded-xl border border-white/10 bg-[#0B0D0C] text-center text-sm font-bold tabular-nums"
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onBlur={() => { saveCarry(club, draft); setEditingId(null); }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            saveCarry(club, draft);
+                            setEditingId(null);
+                          }
+                        }}
+                      />
+                      <button type="button" aria-label={`Increase ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) + 1))}><Plus size={14} /></button>
+                    </div>
+                  ) : (
+                    <div className="num-display text-xl font-bold tabular-nums">{yards == null ? EM : formatDistance(yards)}</div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Edit ${shortName(club)} stock yardage`}
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10"
+                    onClick={() => {
+                      setEditingId(rowId);
+                      setDraft(toDisplay(club.carry_yards));
+                    }}
+                  >
+                    <Pencil size={14} />
+                  </button>
                 </div>
+                <button
+                  type="button"
+                  aria-pressed={locked}
+                  onClick={() => commitBag(bag.map((item) => ((item.id || shortName(item)) === rowId ? { ...item, fitting_locked: !item.fitting_locked } : item)))}
+                  className={`mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${locked ? 'border-[#D4AF37] text-[#D4AF37]' : 'border-white/10 text-white/70'}`}
+                >
+                  <Lock size={12} />
+                  {locked ? 'Fitting yardage locked' : 'Lock fitting yardage'}
+                </button>
               </article>
             );
           })}
           <details className="rounded-3xl border border-white/10 bg-[#131715] p-3">
             <summary className="min-h-[44px] cursor-pointer text-sm font-semibold">Add or edit clubs</summary>
-            <StockBag clubs={bag} setClubs={setClubs} />
+            <StockBag clubs={bag} setClubs={(next) => commitBag(next)} />
           </details>
         </div>
       ) : null}
 
       {tab === 'Performance' ? (
         <div className="space-y-3">
+          {performance && (performance.score != null || performance.putts != null || performance.gir != null || performance.fir != null || performance.strokesGained != null) ? (
+            <section className="grid grid-cols-2 gap-2 rounded-3xl border border-white/10 bg-[#131715] p-3 text-sm">
+              {performance.score != null ? <div>Score <span className="tabular-nums font-semibold">{performance.score}</span></div> : null}
+              {performance.putts != null ? <div>Putts <span className="tabular-nums font-semibold">{performance.putts}</span></div> : null}
+              {performance.gir != null ? <div>GIR <span className="tabular-nums font-semibold">{performance.gir}%</span></div> : null}
+              {performance.fir != null ? <div>FIR <span className="tabular-nums font-semibold">{performance.fir}%</span></div> : null}
+              {performance.strokesGained != null ? <div>Strokes gained <span className="tabular-nums font-semibold">{performance.strokesGained}</span></div> : null}
+              {performance.misses ? <div>Misses <span className="tabular-nums font-semibold">{performance.misses.left || 0} L / {performance.misses.right || 0} R</span></div> : null}
+            </section>
+          ) : null}
+          {!anyShots ? (
+            <p className="text-sm text-white/70">{EMPTY_SHOTS}</p>
+          ) : null}
           {withSg.length === 0 ? (
             <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
               No strokes gained yet. Club strokes gained show up here after rounds log them.

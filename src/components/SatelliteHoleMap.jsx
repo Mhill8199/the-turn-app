@@ -3,7 +3,7 @@ import * as mapboxglNamespace from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
-import { fetchGreenSlope } from '../utils/courseGeometryService';
+import { fetchGreenSlope, ringsAsLngLat } from '../utils/courseGeometryService';
 
 const mapboxgl = mapboxglNamespace.default?.Map ? mapboxglNamespace.default : mapboxglNamespace;
 
@@ -683,10 +683,10 @@ function setSourceData(map, id, data) {
 function ensureOverlayLayers(map) {
   if (!map?.getStyle?.() || map.getSource('hole-fairways')) return;
   const areas = [
-    ['hole-fairways', '#10B981', 0.08, '#10B981', 1.5],
-    ['hole-water', '#38BDF8', 0.42, '#38BDF8', 1.6],
-    ['hole-bunkers', '#D4AF37', 0.34, '#D4AF37', 1.6],
-    ['hole-greens', '#10B981', 0.14, '#10B981', 2],
+    ['hole-fairways', '#10B981', 0.22, '#34D399', 1.5],
+    ['hole-water', '#0EA5E9', 0.4, '#38BDF8', 1.5],
+    ['hole-bunkers', '#FDE68A', 0.45, '#D4AF37', 1.5],
+    ['hole-greens', '#10B981', 0.42, '#FFFFFF', 2.5],
   ];
   for (const [id] of areas) {
     map.addSource(id, { type: 'geojson', data: emptyFc() });
@@ -703,6 +703,15 @@ function ensureOverlayLayers(map) {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': line, 'line-width': lineWidth },
     });
+    if (id === 'hole-greens') {
+      map.addLayer({
+        id: 'hole-greens-line-inner',
+        type: 'line',
+        source: id,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#6EE7B7', 'line-width': 1.25 },
+      });
+    }
   }
   map.addLayer({
     id: 'hole-centerlines',
@@ -717,7 +726,7 @@ function ensureOverlayLayers(map) {
     source: 'hole-approach',
     filter: ['==', ['get', 'leg'], 'carry'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#10B981', 'line-width': 3 },
+    paint: { 'line-color': '#FFFFFF', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
   });
   map.addLayer({
     id: 'hole-approach-green',
@@ -725,7 +734,7 @@ function ensureOverlayLayers(map) {
     source: 'hole-approach',
     filter: ['==', ['get', 'leg'], 'green'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#D4AF37', 'line-width': 2.5, 'line-dasharray': [2, 2] },
+    paint: { 'line-color': '#10B981', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
   });
   map.addLayer({
     id: 'hole-shots-line',
@@ -756,17 +765,22 @@ function ensureDispersionLayer(map) {
 function syncTourPaint(map) {
   const paint = [
     ['hole-fairways-fill', 'fill-color', '#10B981'],
-    ['hole-fairways-fill', 'fill-opacity', 0.08],
-    ['hole-fairways-line', 'line-color', '#10B981'],
-    ['hole-water-fill', 'fill-color', '#38BDF8'],
-    ['hole-water-fill', 'fill-opacity', 0.42],
+    ['hole-fairways-fill', 'fill-opacity', 0.22],
+    ['hole-fairways-line', 'line-color', '#34D399'],
+    ['hole-fairways-line', 'line-width', 1.5],
+    ['hole-water-fill', 'fill-color', '#0EA5E9'],
+    ['hole-water-fill', 'fill-opacity', 0.4],
     ['hole-water-line', 'line-color', '#38BDF8'],
-    ['hole-bunkers-fill', 'fill-color', '#D4AF37'],
-    ['hole-bunkers-fill', 'fill-opacity', 0.34],
+    ['hole-water-line', 'line-width', 1.5],
+    ['hole-bunkers-fill', 'fill-color', '#FDE68A'],
+    ['hole-bunkers-fill', 'fill-opacity', 0.45],
     ['hole-bunkers-line', 'line-color', '#D4AF37'],
+    ['hole-bunkers-line', 'line-width', 1.5],
     ['hole-greens-fill', 'fill-color', '#10B981'],
-    ['hole-greens-fill', 'fill-opacity', 0.14],
-    ['hole-greens-line', 'line-color', '#10B981'],
+    ['hole-greens-fill', 'fill-opacity', 0.42],
+    ['hole-greens-line', 'line-color', '#FFFFFF'],
+    ['hole-greens-line', 'line-width', 2.5],
+    ['hole-greens-line-inner', 'line-color', '#6EE7B7'],
   ];
   for (const [layer, prop, value] of paint) {
     if (!map.getLayer(layer)) continue;
@@ -909,6 +923,17 @@ function frameHoleGeometry(hole) {
 
 function pushGeoRings(rings, node) {
   if (!node) return;
+  const parsed = ringsAsLngLat(node);
+  if (parsed.length) {
+    parsed.forEach((ring) => {
+      const points = ring
+        .map(([lng, lat]) => (Number.isFinite(lng) && Number.isFinite(lat) ? { lon: lng, lat } : null))
+        .filter(Boolean);
+      if (points.length >= 3) rings.push(points);
+    });
+    return;
+  }
+  if (typeof node === 'string') return;
   if (Array.isArray(node)) {
     if (node.length && finiteLngLat(node[0])) {
       const ring = [];
@@ -938,6 +963,19 @@ function pushGeoRings(rings, node) {
   if (node.coordinates) pushGeoRings(rings, node.coordinates);
 }
 
+function ovalRing(center, bearingDeg, alongYards, acrossYards) {
+  const steps = 20;
+  const ring = [];
+  for (let index = 0; index < steps; index += 1) {
+    const theta = (index / steps) * Math.PI * 2;
+    const along = destination(center, bearingDeg, Math.cos(theta) * alongYards);
+    const point = destination(along, (bearingDeg + 90) % 360, Math.sin(theta) * acrossYards);
+    if (Number.isFinite(point.lat) && Number.isFinite(point.lon)) ring.push(point);
+  }
+  if (ring.length >= 3) ring.push(ring[0]);
+  return ring;
+}
+
 function featuresFromGeometry(geometry) {
   const holes = Array.isArray(geometry?.holes) ? geometry.holes : [];
   const out = [];
@@ -953,14 +991,66 @@ function featuresFromGeometry(geometry) {
     });
   };
   for (const hole of holes) {
+    const before = out.length;
     push(hole, 'tee', hole.tee);
     push(hole, 'fairway', hole.fairway || hole.fairwayGeo);
     push(hole, 'bunker', hole.bunkers || hole.bunkersGeo);
     push(hole, 'green', hole.green || hole.greenGeo || hole.greenRings);
     push(hole, 'water', hole.penalty_areas || hole.hazards || hole.water);
+    if (out.length > before) continue;
+    const tee = finiteLngLat(hole?.teeCenter) || finiteLngLat(hole?.tee);
+    const green = finiteLngLat(hole?.greenCenter) || finiteLngLat(hole?.green);
+    if (!tee && !green) continue;
+    const axis = tee && green ? computeTeeToGreenBearing(tee, green) : 0;
+    const orient = (kind, pair, along, across) => {
+      if (!pair) return;
+      const ring = ovalRing({ lon: pair[0], lat: pair[1] }, axis, along, across);
+      if (ring.length < 4) return;
+      out.push({
+        id: `orient-${hole?.number ?? 'h'}-${kind}`,
+        kind,
+        holeNumber: Number(hole?.number),
+        rings: [ring],
+        generated: true,
+      });
+    };
+    orient('green', green, 16, 12);
+    orient('tee', tee, 6, 4);
   }
   if (out.length) return out;
   return Array.isArray(geometry?.features) ? geometry.features : [];
+}
+
+function slopeBadge(info) {
+  const blobs = [info, info?.payload];
+  for (const blob of blobs) {
+    if (!blob || typeof blob !== 'object') continue;
+    const label = String(blob.severity || blob.slopeSeverity || blob.slopeClass || blob.slope_class || '');
+    if (/gentle/i.test(label)) return 'Gentle';
+    if (/moderate/i.test(label)) return 'Moderate';
+    if (/severe|steep/i.test(label)) return 'Severe';
+    const pct = Number(blob.slopePercent ?? blob.slopePct ?? blob.slope_percent ?? blob.grade);
+    if (!Number.isFinite(pct)) continue;
+    if (Math.abs(pct) < 2) return 'Gentle';
+    if (Math.abs(pct) < 4) return 'Moderate';
+    return 'Severe';
+  }
+  return null;
+}
+
+function breakDirection(info) {
+  const blobs = [info, info?.payload];
+  for (const blob of blobs) {
+    if (!blob || typeof blob !== 'object') continue;
+    const raw = blob.break || blob.breakDirection || blob.slopeDirection || blob.break_direction;
+    if (typeof raw !== 'string') continue;
+    const text = raw.toLowerCase();
+    if (text.includes('left')) return 'left';
+    if (text.includes('right')) return 'right';
+    if (text.includes('back')) return 'back';
+    if (text.includes('front')) return 'front';
+  }
+  return null;
 }
 
 function markerEl(css) {
@@ -1024,6 +1114,7 @@ export default function SatelliteHoleMap({
   const [hazardReadout, setHazardReadout] = useState(null);
   const [lockedEnds, setLockedEnds] = useState({});
   const [slopeImageUrl, setSlopeImageUrl] = useState('');
+  const [slopeInfo, setSlopeInfo] = useState(null);
 
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
@@ -1042,6 +1133,8 @@ export default function SatelliteHoleMap({
     : (holeOneTee ? `${holeOneTee[0].toFixed(5)},${holeOneTee[1].toFixed(5)}` : '');
   const lastFramedHoleKeyRef = useRef('');
   const framedVectorRef = useRef('');
+  const greenViewRef = useRef(false);
+  const viewModeRef = useRef(viewMode);
   const aimRef = useRef('');
   const saveEndsRef = useRef(() => {});
   const frameCourseIdRef = useRef(frameCourseId);
@@ -1077,6 +1170,7 @@ export default function SatelliteHoleMap({
   onRegisterRef.current = onRegister;
   onHolePointRef.current = onHolePoint;
   placeModeRef.current = placeMode;
+  viewModeRef.current = viewMode;
   holeNumRef.current = holeNum;
   saveEndsRef.current = (which, point) => {
     const number = holeNumRef.current;
@@ -1195,6 +1289,7 @@ export default function SatelliteHoleMap({
   useEffect(() => {
     if (viewMode !== 'green') {
       setSlopeImageUrl('');
+      setSlopeInfo(null);
       return undefined;
     }
     const publicId = geometry?.publicId;
@@ -1210,6 +1305,7 @@ export default function SatelliteHoleMap({
       if (cancelled) return;
       const url = result?.imageUrl || result?.url || '';
       if (typeof url === 'string' && /^https?:\/\//i.test(url)) setSlopeImageUrl(url);
+      setSlopeInfo(result && typeof result === 'object' ? result : null);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [viewMode, geometry?.publicId, layoutHole?.holeId, holeNum]);
@@ -1290,6 +1386,10 @@ export default function SatelliteHoleMap({
       map.on('click', (event) => {
         if (cancelled) return;
         const point = { lat: event.lngLat.lat, lon: event.lngLat.lng };
+        if (viewModeRef.current === 'green') {
+          commitPinRef.current(point);
+          return;
+        }
         if (placeModeRef.current) {
           saveEndsRef.current(placeModeRef.current, point);
           onHolePointRef.current?.(holeNumRef.current, placeModeRef.current, point);
@@ -1382,6 +1482,23 @@ export default function SatelliteHoleMap({
     if (!mapReady || !map) return;
     if (size.width < 40 || size.height < 40) return;
     const frameKey = `${frameCourseId}:${holeNum ?? ''}`;
+    const greenCenter = finiteLngLat(layoutHole?.greenCenter) || (playing.green ? [playing.green.lon, playing.green.lat] : null);
+    if (viewMode === 'green') {
+      greenViewRef.current = true;
+      if (greenCenter) {
+        try {
+          map.easeTo({ center: greenCenter, zoom: 19.3, pitch: 25, duration: 550 });
+        } catch {
+          setMapError('Could not frame this green.');
+        }
+      }
+      return;
+    }
+    if (greenViewRef.current) {
+      lastFramedHoleKeyRef.current = '';
+      framedVectorRef.current = '';
+      greenViewRef.current = false;
+    }
     const holeFrame = frameHoleGeometry(layoutHole);
     if (holeFrame) {
       if (lastFramedHoleKeyRef.current === frameKey && framedVectorRef.current === 'geometry') return;
@@ -1441,7 +1558,7 @@ export default function SatelliteHoleMap({
     } catch {
       setMapError('Could not frame this hole.');
     }
-  }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height]);
+  }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height, viewMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1453,18 +1570,17 @@ export default function SatelliteHoleMap({
     };
 
     if (playing.tee) {
-      add(new mapboxgl.Marker({
-        element: markerEl('width:16px;height:16px;border-radius:9999px;background:#10B981;border:2px solid #fff;box-shadow:0 0 0 3px rgba(16,185,129,0.35);pointer-events:none'),
-        anchor: 'center',
-      }).setLngLat([playing.tee.lon, playing.tee.lat]).addTo(map));
+      const teeMark = markerEl('min-height:22px;padding:0 6px;border-radius:9999px;background:#10B981;color:#0B0D0C;border:2px solid #fff;display:flex;align-items:center;font-size:10px;font-weight:800;pointer-events:none;white-space:nowrap');
+      teeMark.textContent = 'Tee';
+      add(new mapboxgl.Marker({ element: teeMark, anchor: 'center' }).setLngLat([playing.tee.lon, playing.tee.lat]).addTo(map));
     }
     [
       ['F', playing.front],
-      ['C', playing.green],
+      ['Center Green', playing.green],
       ['B', playing.back],
     ].forEach(([label, point]) => {
       if (!point) return;
-      const el = markerEl('min-width:18px;height:18px;padding:0 3px;border-radius:9999px;background:#0B0D0C;color:#10B981;border:1px solid #10B981;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;pointer-events:none');
+      const el = markerEl('min-height:22px;padding:0 6px;border-radius:9999px;background:#0B0D0C;color:#10B981;border:1px solid #10B981;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;pointer-events:none;white-space:nowrap');
       el.textContent = label;
       add(new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat([point.lon, point.lat]).addTo(map));
     });
@@ -1668,12 +1784,15 @@ export default function SatelliteHoleMap({
     const previous = shotsRef.current[shotsRef.current.length - 1] || lieRef.current;
     if (!point || !previous) return;
     const meters = haversineMeters(previous, point);
+    const yards = metersToYards(meters);
+    const club = closestClubName(clubsRef.current, yards);
     const next = [...shotsRef.current, {
       n: shotsRef.current.length + 1,
       lat: point.lat,
       lon: point.lon,
-      yards: metersToYards(meters),
+      yards,
       meters,
+      ...(club ? { club } : {}),
     }];
     setShots(next);
     onShotsChangeRef.current?.(next);
@@ -1806,14 +1925,41 @@ export default function SatelliteHoleMap({
             </button>
           </div>
         ) : null}
-        {viewMode === 'green' && slopeImageUrl ? (
-          <img
-            src={slopeImageUrl}
-            alt=""
-            className="pointer-events-none absolute right-2 z-30 h-40 w-24 rounded-2xl border border-[#10B981]/60 object-cover"
-            style={{ bottom: fullscreen ? '7.5rem' : '4.5rem' }}
-            onError={() => setSlopeImageUrl('')}
-          />
+        {viewMode === 'green' ? (
+          <div className="pointer-events-none absolute left-2 z-30 w-44 rounded-2xl border border-white/15 bg-[#0B0D0C]/90 p-3 text-white backdrop-blur-md" style={{ top: fullscreen ? '7.5rem' : '3.5rem' }}>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Green</div>
+            <div className="mt-1 space-y-0.5 text-xs">
+              {[
+                ['Front', frontYards],
+                ['Middle', centerYards],
+                ['Back', backYards],
+              ].map(([label, yards]) => (
+                <div key={label} className="flex items-center justify-between gap-2">
+                  <span className="text-white/70">{label}</span>
+                  <span className="tabular-nums font-semibold">{showDistance(yards, formatDistance)}</span>
+                </div>
+              ))}
+            </div>
+            {breakDirection(slopeInfo) ? (
+              <div className="mt-2 text-sm font-semibold text-[#6EE7B7]" aria-label="Break">
+                {breakDirection(slopeInfo) === 'left' ? '←' : null}
+                {breakDirection(slopeInfo) === 'right' ? '→' : null}
+                {breakDirection(slopeInfo) === 'front' ? '↓' : null}
+                {breakDirection(slopeInfo) === 'back' ? '↑' : null}
+                <span className="ml-1 text-[10px] uppercase tracking-wider">{breakDirection(slopeInfo)}</span>
+              </div>
+            ) : null}
+            <div className="mt-2 text-[11px] text-white/70">
+              {slopeBadge(slopeInfo) ? (
+                <span className="rounded-full border border-[#10B981]/50 px-2 py-0.5 font-semibold text-[#6EE7B7]">{slopeBadge(slopeInfo)}</span>
+              ) : (
+                <span>Slope unavailable</span>
+              )}
+            </div>
+            {slopeImageUrl ? (
+              <img src={slopeImageUrl} alt="" className="mt-2 h-24 w-full rounded-xl object-cover" onError={() => setSlopeImageUrl('')} />
+            ) : null}
+          </div>
         ) : null}
         {hazardReadout ? (
           <div className="pointer-events-none absolute bottom-24 left-2 rounded-2xl border border-white/15 bg-[#0B0D0C]/85 px-3 py-2 text-white backdrop-blur-md">
