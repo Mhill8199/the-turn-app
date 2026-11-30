@@ -166,6 +166,8 @@ export function skippedColumnNotice(columns) {
 
 export const WARDROBE_SCHEMA_FALLBACK_NOTICE = 'Saved on this device and in your profile closet. The wardrobe table could not store this piece because a column is missing from the schema cache.';
 
+export const WARDROBE_LOCAL_FALLBACK_NOTICE = 'Saved on this device and in your profile closet.';
+
 function isSchemaCacheColumnError(error) {
   if (!error) return false;
   const code = String(error.code || '');
@@ -193,6 +195,104 @@ function withCleanBrand(payload) {
   return {
     ...payload,
     brand: cleanBrand(payload?.brand),
+  };
+}
+
+function isRlsError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const blob = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`.toLowerCase();
+  return code === '42501'
+    || blob.includes('row-level security')
+    || blob.includes('row level security');
+}
+
+function isNetworkError(error) {
+  if (!error) return false;
+  const name = String(error.name || '');
+  const blob = `${name} ${error.message || ''} ${error.details || ''}`.toLowerCase();
+  if (name === 'AuthRetryableFetchError') return true;
+  return blob.includes('failed to fetch')
+    || blob.includes('networkerror')
+    || blob.includes('network request failed')
+    || blob.includes('network error')
+    || blob.includes('load failed')
+    || blob.includes('fetch failed')
+    || blob.includes('econnrefused')
+    || blob.includes('enotfound')
+    || blob.includes('offline');
+}
+
+function needsLocalClosetFallback(error) {
+  return isRlsError(error) || isNetworkError(error);
+}
+
+function localPieceId(fields) {
+  if (fields?.id) return String(fields.id);
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `local-${Date.now()}`;
+}
+
+function asInsertedRow(item) {
+  if (!item) return null;
+  return {
+    id: item.id,
+    category: item.category,
+    brand: item.brand,
+    name: item.name,
+    primary_color_hex: item.hex,
+    vibe_tag: item.vibe,
+    weather_tag: item.weather,
+    image_url: item.photoRef,
+  };
+}
+
+async function persistLocalClosetItem(userId, fields) {
+  const item = asStoredClosetItem({
+    id: localPieceId(fields),
+    category: fields?.category,
+    brand: cleanBrand(fields?.brand) || 'Custom',
+    name: fields?.name,
+    hex: fields?.hex,
+    vibe: fields?.vibe,
+    weather: fields?.weather,
+    lastWornDays: 99,
+    photoRef: fields?.imageUrl || fields?.photoRef || null,
+  });
+  if (!item) {
+    return { item: null, localError: 'Could not save the closet on this device.' };
+  }
+
+  const local = readStoredCloset(userId);
+  let profileItems = null;
+  if (local == null && userId) profileItems = await readProfileCloset(userId);
+  const base = local ?? profileItems ?? [];
+  const next = [item, ...base.filter((entry) => entry.id !== item.id)];
+  const localError = writeStoredCloset(userId, next);
+
+  if (userId && (local != null || profileItems != null)) {
+    try {
+      await supabase
+        .from('profiles')
+        .update({ wardrobe_closet: next })
+        .eq('id', userId);
+    } catch {
+      /* The device closet stays in place when the profile write fails. */
+    }
+  }
+
+  return { item, localError };
+}
+
+function localInsertResult(saved, stripped = []) {
+  const item = saved?.item || null;
+  return {
+    data: asInsertedRow(item),
+    error: null,
+    stripped,
+    schemaError: false,
+    localFallback: true,
+    item,
   };
 }
 
@@ -228,8 +328,19 @@ async function writeWardrobePayload(run, payload) {
 }
 
 export async function insertWardrobeItem(userId, fields) {
+  let user = null;
+  try {
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    if (authError || !authUser?.id) {
+      return localInsertResult(await persistLocalClosetItem(userId, fields));
+    }
+    user = authUser;
+  } catch {
+    return localInsertResult(await persistLocalClosetItem(userId, fields));
+  }
+
   const payload = withCleanBrand({
-    user_id: userId,
+    user_id: user.id,
     category: fields?.category ?? null,
     brand: fields?.brand,
     name: fields?.name ?? null,
@@ -239,16 +350,32 @@ export async function insertWardrobeItem(userId, fields) {
     image_url: fields?.imageUrl ?? null,
   });
   try {
-    return await writeWardrobePayload(
+    const result = await writeWardrobePayload(
       (body) => supabase.from('wardrobe_items').insert(body).select().single(),
       payload,
     );
+    if (!result.error || result.schemaError) return result;
+    if (needsLocalClosetFallback(result.error)) {
+      return localInsertResult(await persistLocalClosetItem(userId || user.id, fields), result.stripped);
+    }
+    return result;
   } catch (err) {
+    if (isSchemaCacheColumnError(err)) {
+      return {
+        data: null,
+        error: err,
+        stripped: [],
+        schemaError: true,
+      };
+    }
+    if (needsLocalClosetFallback(err)) {
+      return localInsertResult(await persistLocalClosetItem(userId || user.id, fields));
+    }
     return {
       data: null,
       error: err,
       stripped: [],
-      schemaError: isSchemaCacheColumnError(err),
+      schemaError: false,
     };
   }
 }
