@@ -322,8 +322,9 @@ async function pushRemote(round, userId) {
   const row = remotePayload(round, userId);
   try {
     const existing = await supabase.from('rounds').select('id').eq('user_id', userId).eq('client_id', round.id).limit(1);
-    if (!existing.error && Array.isArray(existing.data) && existing.data.length) return;
-    if (!existing.error) await supabase.from('rounds').insert(row);
+    if (!existing.error && (!Array.isArray(existing.data) || existing.data.length === 0)) {
+      await supabase.from('rounds').insert(row);
+    }
   } catch {
     // A missing rounds table stays local.
   }
