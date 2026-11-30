@@ -304,6 +304,8 @@ export default function FoursomeHub({ onLaunchRound }) {
     const localLobby = {
       id: localId,
       course_name: courseName,
+      course_id: course?.id || course?.publicId || '',
+      publicId: course?.publicId || course?.golf_intel_id || '',
       city: course?.city || '',
       state: course?.state || '',
       tee_time: teeTime,
@@ -370,7 +372,10 @@ export default function FoursomeHub({ onLaunchRound }) {
     onLaunchRound?.({
       token: `${card.id}-${Date.now()}`,
       lobbyId: card.id,
-      courseId: card.course_id || '',
+      courseId: card.course_id || card.id || '',
+      publicId: card.publicId || card.golf_intel_id || '',
+      golf_intel_id: card.publicId || card.golf_intel_id || '',
+      coordinates: card.coordinates,
       courseName: card.courseName || card.course_name,
       city: card.city,
       state: card.state,

@@ -62,6 +62,9 @@ export default function ActiveRoundFocus({
   onEndRound,
   onExitHome,
   onOpenScorecard,
+  onRefreshCourse,
+  refreshingCourse = false,
+  headerExtra = null,
   centerYards,
   frontYards,
   backYards,
@@ -108,7 +111,8 @@ export default function ActiveRoundFocus({
   const hcp = Number(handicap);
   const hcpLabel = Number.isFinite(hcp) && hcp > 0 ? ` • ${hcp} HCP` : '';
   const yardLabel = compactYards(holeYards, distanceUnit);
-  const subtitle = `PAR ${par}${yardLabel ? ` • ${yardLabel}` : ''}${hcpLabel}`;
+  const parLabel = Number.isFinite(Number(par)) && Number(par) > 0 ? `PAR ${par}` : 'PAR —';
+  const subtitle = `${parLabel}${yardLabel ? ` • ${yardLabel}` : ''}${hcpLabel}`;
   const elevation = Number(elevationDeltaFt);
   const hasElevation = Number.isFinite(elevation);
   const shotCount = Math.max(0, Number(shots) || 0);
@@ -216,6 +220,17 @@ export default function ActiveRoundFocus({
         <div className="pt-1 text-center text-[11px] font-semibold tracking-wide text-white/90">
           {subtitle}
         </div>
+        {headerExtra ? <div className="pt-1">{headerExtra}</div> : null}
+        {onRefreshCourse ? (
+          <button
+            type="button"
+            onClick={onRefreshCourse}
+            disabled={refreshingCourse}
+            className="mt-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-xs font-semibold text-white"
+          >
+            {refreshingCourse ? 'Refreshing course data…' : 'Refresh Course Data'}
+          </button>
+        ) : null}
       </header>
 
       <div className="pointer-events-none absolute bottom-24 right-2 top-28 z-50 flex w-[4.75rem] flex-col gap-1.5 overflow-y-auto">

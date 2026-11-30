@@ -419,16 +419,27 @@ const handleStartCheckout = async () => {
 
   const beginRound = (course, partners) => {
     const name = String(course?.name || '').trim();
-    const id = course?.id || course?.publicId || (name ? `course-${name}` : '');
-    if (!name && !id) {
+    const publicId = String(course?.publicId || course?.golf_intel_id || course?.golfIntelId || '').trim();
+    const lng = Number(course?.lon ?? course?.lng);
+    const lat = Number(course?.lat);
+    const coordinates = Array.isArray(course?.coordinates) && course.coordinates.length >= 2
+      ? course.coordinates
+      : (Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : null);
+    const id = String(course?.id || course?.course_id || course?.courseId || (publicId ? `gi-${publicId}` : '')).trim();
+    if (!name && !id && !publicId) {
       goTo('play');
       return;
     }
     const saved = {
       ...course,
-      id,
+      id: id || `course-${name}`,
       name: name || 'Saved course',
-      publicId: course?.publicId || '',
+      publicId,
+      golf_intel_id: publicId,
+      course_id: id || course?.course_id || '',
+      lat: Number.isFinite(lat) ? lat : course?.lat,
+      lon: Number.isFinite(lng) ? lng : course?.lon,
+      coordinates,
     };
     try {
       localStorage.setItem('the-turn-selected-course', JSON.stringify(saved));
@@ -438,11 +449,13 @@ const handleStartCheckout = async () => {
     setRoundCourse(saved);
     setSocialLaunch({
       token: `${id}-${Date.now()}`,
-      courseId: id,
+      courseId: saved.id,
       publicId: saved.publicId,
+      golf_intel_id: saved.golf_intel_id,
       courseName: saved.name,
       lat: saved.lat,
       lon: saved.lon,
+      coordinates: saved.coordinates,
       partners: Array.isArray(partners) ? partners : [],
       holes: Array.isArray(course?.holes) ? course.holes : [],
     });
@@ -572,10 +585,13 @@ const handleStartCheckout = async () => {
             onLaunchRound={(lobby) => {
               beginRound({
                 id: lobby?.courseId || `lobby-${lobby?.lobbyId || lobby?.token || 'round'}`,
-                publicId: lobby?.courseId || '',
+                course_id: lobby?.courseId || '',
+                publicId: lobby?.publicId || lobby?.golf_intel_id || '',
+                golf_intel_id: lobby?.publicId || lobby?.golf_intel_id || '',
                 name: lobby?.courseName || 'Foursome',
                 lat: lobby?.lat,
                 lon: lobby?.lon,
+                coordinates: lobby?.coordinates,
                 city: lobby?.city || '',
                 state: lobby?.state || '',
               }, lobby?.partners);

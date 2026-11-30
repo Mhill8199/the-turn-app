@@ -560,6 +560,8 @@ export default function SocialMatching({ onLaunchRound, initialPanel = 'tees', o
       lobbyId: lobby.id,
       courseName: lobby.course_name,
       courseId: lobby.course_id || '',
+      publicId: lobby.publicId || lobby.public_id || '',
+      coordinates: lobby.coordinates,
       teeTime: lobby.tee_time,
       partners,
       lat: lobby.lat,

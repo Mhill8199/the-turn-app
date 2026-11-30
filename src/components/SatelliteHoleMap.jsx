@@ -829,8 +829,13 @@ function showDistance(yards, format) {
 
 function finiteLngLat(value) {
   if (Array.isArray(value) && value.length >= 2 && !Array.isArray(value[0])) {
-    const lng = Number(value[0]);
-    const lat = Number(value[1]);
+    let lng = Number(value[0]);
+    let lat = Number(value[1]);
+    if (Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 90 && Math.abs(lat) > 90) {
+      const swapped = lng;
+      lng = lat;
+      lat = swapped;
+    }
     if (Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return [lng, lat];
     return null;
   }
@@ -1014,6 +1019,7 @@ function featuresFromGeometry(geometry) {
         holeNumber: Number(hole?.number),
         rings: [ring],
         generated: true,
+        isSynthetic: true,
       });
     };
     orient('green', green, 16, 12);
