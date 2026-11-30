@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Trophy, Award, Crosshair, Flame } from 'lucide-react';
 import SocialScorecardGenerator from './SocialScorecardGenerator';
+import { useAuth } from '../context/AuthContext';
+import { hasProAccess } from '../utils/entitlements';
 
 function RadialGauge({ label, valueText, percent, strokeColor = '#10B981', sublabel }) {
   const radius = 34;
@@ -62,7 +64,10 @@ export default function PostRoundAnalyticsAndTrophies({
   girPercent = null,
   firPercent = null,
   topClubs = [],
+  onOpenPaywall,
 }) {
+  const { profile } = useAuth();
+  const proAccess = hasProAccess(profile);
   const [activeTrophyId, setActiveTrophyId] = useState(null);
 
   const triggerHapticAndFlip = (id) => {
@@ -84,6 +89,7 @@ export default function PostRoundAnalyticsAndTrophies({
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
+          {proAccess ? (
           <RadialGauge
             label="Strokes Gained"
             valueText={strokesGainedTotal == null ? '—' : strokesGainedTotal}
@@ -91,6 +97,15 @@ export default function PostRoundAnalyticsAndTrophies({
             strokeColor="#10B981"
             sublabel={strokesGainedTotal == null ? 'Not recorded' : 'Total Round'}
           />
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenPaywall?.('Advanced Strokes Gained')}
+              className="flex min-h-[44px] flex-col items-center justify-center rounded-3xl border border-zinc-800 bg-zinc-900/80 p-3 text-xs font-bold text-zinc-200"
+            >
+              Advanced Strokes Gained
+            </button>
+          )}
           <RadialGauge
             label="Greens (GIR)"
             valueText={girPercent == null ? '—' : `${girPercent}%`}

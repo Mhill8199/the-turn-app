@@ -14,6 +14,7 @@ import ClubsHub from './pages/ClubsHub';
 import CoursesHub from './pages/CoursesHub';
 import RoundStart from './components/RoundStart';
 import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
+import { hasProAccess } from './utils/entitlements';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
 import { BAG_EVENT, settleRoundBag } from './utils/clubBag';
 import FoursomeHub from './pages/FoursomeHub';
@@ -135,7 +136,6 @@ export default function App() {
   const [roundLive, setRoundLive] = useState(false);
   const [savedCourseName, setSavedCourseName] = useState(readSavedCourseName);
   const [socialLaunch, setSocialLaunch] = useState(null);
-  const [demoPro, setDemoPro] = useState(false);
   const [paywallFeature, setPaywallFeature] = useState(null);
   const [selectedPlan, setSelectedPlan] = useState('solo');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -470,8 +470,7 @@ const handleStartCheckout = async () => {
     if (record) await saveProfile?.({ home_course: record, display_name: profile?.display_name });
   };
 
-  const studentPassActive = Boolean(studentPass?.verified) && Boolean(studentPass?.expiresAt) && new Date(studentPass.expiresAt) > new Date();
-  const isPro = profile?.tier === 'tour_pro' || demoPro || studentPassActive || profile?.is_beta_tester === true;
+  const isPro = hasProAccess(profile);
   const leadClub = clubs[1] || clubs[0];
 
   return (
@@ -541,6 +540,7 @@ const handleStartCheckout = async () => {
             }}
             onOpenAccount={() => goTo('account')}
             onPlayCourse={(course) => beginRound(course)}
+            onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
           />
         )}
         {!isRoundActive && activeTab === 'play' && (
@@ -675,6 +675,7 @@ const handleStartCheckout = async () => {
               girPercent={Number.isFinite(Number(roundSummary?.stats?.gir)) ? Number(roundSummary.stats.gir) : null}
               firPercent={Number.isFinite(Number(roundSummary?.stats?.fir)) ? Number(roundSummary.stats.fir) : null}
               topClubs={[]}
+              onOpenPaywall={(feat) => { setCheckoutError(''); setPaywallFeature(feat); }}
             />
           </div>
         </div>

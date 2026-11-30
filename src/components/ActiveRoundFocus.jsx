@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { formatDistance, formatSpeed, useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
 import { resolveTtsLocale, speakCaddieCallout } from '../utils/wearableAndAudioCaddie';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { hasProAccess } from '../utils/entitlements';
 
 function closestClub(clubs, playsLikeYards) {
   const list = Array.isArray(clubs) ? clubs : [];
@@ -81,8 +83,11 @@ export default function ActiveRoundFocus({
   pinTendency = '',
   onViewChange,
   onStrategyChange,
+  onOpenPaywall,
   children,
 }) {
+  const { profile } = useAuth();
+  const proAccess = hasProAccess(profile);
   const { distanceUnit, formatDistance: formatUnitDistance, speedUnit, toggleDistanceUnit } = useUnits();
   const { lang, t } = useLanguage();
   const [greenOpen, setGreenOpen] = useState(false);
@@ -117,6 +122,10 @@ export default function ActiveRoundFocus({
   }, [holeNumber]);
 
   const speak = () => {
+    if (!proAccess) {
+      onOpenPaywall?.('Live Audio Caddie');
+      return;
+    }
     speakCaddieCallout(
       {
         holeNumber,
@@ -132,6 +141,10 @@ export default function ActiveRoundFocus({
   };
 
   const openGreen = () => {
+    if (!proAccess) {
+      onOpenPaywall?.('Green Maps');
+      return;
+    }
     setStrategyOpen(false);
     setGreenOpen((open) => {
       const next = !open;
@@ -145,7 +158,7 @@ export default function ActiveRoundFocus({
     onViewChange?.('hole');
     setStrategyOpen((open) => {
       const next = !open;
-      if (next) speak();
+      if (next && proAccess) speak();
       onStrategyChange?.(next);
       return next;
     });

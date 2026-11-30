@@ -49,6 +49,7 @@ import { useUnits } from '../utils/distanceUnits';
 import { useLanguage } from '../i18n/LanguageContext';
 import { buildWearablePayload, resolveTtsLocale, speakCaddieCallout } from '../utils/wearableAndAudioCaddie';
 import { useAuth } from '../context/AuthContext';
+import { hasProAccess } from '../utils/entitlements';
 import RoundWarmupModal from '../components/RoundWarmupModal';
 import {
   TRIP_PROXIMITY_METERS,
@@ -289,10 +290,13 @@ function courseFromLaunch(launchRequest) {
   };
 }
 
-export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, onRoundFinished, mode = 'play' }) {
+export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable, onActiveHole, onOpenSocial, onExitHome, onPlayCourse, onOpenCourses, launchRequest, onLaunchConsumed, onRoundFinished, mode = 'play' }) {
   const { distanceUnit, formatDistance, formatSpeed } = useUnits();
   const { lang, t } = useLanguage();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const proAccess = hasProAccess(profile);
+  const proAccessRef = useRef(proAccess);
+  proAccessRef.current = proAccess;
   const [caddiePayload, setCaddiePayload] = useState(null);
   const caddieHoleArmed = useRef(false);
   const [customCourses, setCustomCourses] = useState(() => {
@@ -975,8 +979,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   const currentHolePins = missPins[holePinKey] || [];
 
   const handleSvgTap = (e) => {
-    if (!isPro) {
-      onOpenPaywall('Custom Miss-Zone Target Pins');
+    if (!proAccess) {
+      onOpenPaywall?.('Custom Miss-Zone Target Pins');
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1210,7 +1214,7 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
       ttsLocale,
     });
     setCaddiePayload(payload);
-    if (roundActiveRef.current) return;
+    if (roundActiveRef.current || !proAccessRef.current) return;
     speakCaddieCallout(
       { holeNumber: activeHole.number, club: caddieClub, targetYards: caddieYards, wind: aimAdvice },
       caddieUnit,
@@ -1219,6 +1223,10 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
   }, [activeHole.number]);
 
   const playCaddieCallout = () => {
+    if (!proAccess) {
+      onOpenPaywall?.('Live Audio Caddie');
+      return;
+    }
     const payload = buildWearablePayload({
       unit: caddieUnit,
       targetYards: caddieYards,
@@ -1467,7 +1475,14 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
         onMarkShot={() => roundActionsRef.current?.markShot?.()}
         onSetPin={() => roundActionsRef.current?.setPin?.()}
         elevationDeltaFt={activeHole.elevationDeltaFt}
-        onViewChange={setHoleView}
+        onOpenPaywall={onOpenPaywall}
+        onViewChange={(next) => {
+          if (next === 'green' && !proAccess) {
+            onOpenPaywall?.('Green Maps');
+            return;
+          }
+          setHoleView(next);
+        }}
         onStrategyChange={setStrategyOpen}
       >
         <div className="fixed inset-0 h-[100dvh] w-screen bg-[#0B0D0C]">
@@ -2543,8 +2558,8 @@ export default function CourseLayout({ clubs = [], isPro = false, onOpenPaywall,
               <button
                 key={club.id}
                 onClick={() => {
-                  if (!isPro && club.id !== clubs[0]?.id && club.id !== bestClub?.id) {
-                    onOpenPaywall('Full-Bag Interactive Shot Simulation');
+                  if (!proAccess && club.id !== clubs[0]?.id && club.id !== bestClub?.id) {
+                    onOpenPaywall?.('Full-Bag Interactive Shot Simulation');
                     return;
                   }
                   setSelectedClubId(club.id);

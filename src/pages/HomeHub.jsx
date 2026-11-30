@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
 import { useHomeCourse } from '../utils/homeCourse';
 import { clampTargetHandicap, formatHandicapGoal } from '../utils/userProfile';
+import { hasProAccess } from '../utils/entitlements';
 
 const EM = '\u2014';
 const FOCUS_KEYS = ['DRIVING', 'APPR', 'SHORT', 'PUTTING'];
@@ -213,7 +214,7 @@ function Ring({ label, value, color = '#10B981' }) {
   );
 }
 
-export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse }) {
+export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse, onOpenPaywall }) {
   const { user, profile, saveProfile } = useAuth();
   const homeCourse = useHomeCourse();
   const [homeOpen, setHomeOpen] = useState(false);
@@ -241,7 +242,8 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
   const bucketTotal = buckets.eagle + buckets.birdie + buckets.par + buckets.bogey + buckets.double;
   const mental = mentalRates(rounds);
   const badge = resolveVerification(profile);
-  const tourPro = profile?.tier === 'tour_pro' || profile?.is_tour_pro === true;
+  const proAccess = hasProAccess(profile);
+  const tourPro = proAccess;
   const trend = profileNumber(profile, ['scoring_trend', 'trend_delta', 'average_delta']);
   const focusFromProfile = mapFocus(profile?.focus_area || profile?.focus || profile?.designated_focus);
   const firValues = rounds.map((round) => round.firPct).filter((value) => value != null);
@@ -422,6 +424,8 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
 
       <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Strokes Gained</div>
+        {proAccess ? (
+        <>
         <div className="mt-3 grid grid-cols-4 gap-2">
           {FOCUS_KEYS.map((key) => {
             const value = sg[key];
@@ -446,6 +450,16 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         {Object.values(sg).every((value) => value == null) ? (
           <p className="mt-3 text-xs text-white/50">No strokes gained yet.</p>
         ) : null}
+        </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onOpenPaywall?.('Advanced Strokes Gained')}
+            className="mt-3 min-h-[44px] w-full rounded-2xl border border-white/10 text-sm font-semibold"
+          >
+            Advanced Strokes Gained
+          </button>
+        )}
       </section>
 
       <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">

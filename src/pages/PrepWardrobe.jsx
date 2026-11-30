@@ -6,6 +6,7 @@ import WardrobeFlatLay from '../components/WardrobeFlatLay';
 import VirtualTryOnStudio from '../components/VirtualTryOnStudio';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { hasProAccess } from '../utils/entitlements';
 
 const INITIAL_CLOSET = [
   { id: '1', category: 'top', brand: 'TravisMathew', name: 'White Performance Polo', hex: '#F4F4F2', vibe: 'classic', weather: 'warm', lastWornDays: 1, imageUrl: null },
@@ -18,8 +19,9 @@ const INITIAL_CLOSET = [
   { id: '8', category: 'hat', brand: 'Waddle', name: 'White Penguin Rope Hat', hex: '#F9F9F7', vibe: 'resort', weather: 'all', lastWornDays: 6, imageUrl: null },
 ];
 
-export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
-  const { user } = useAuth();
+export default function PrepWardrobe({ onOpenPaywall }) {
+  const { user, profile } = useAuth();
+  const proAccess = hasProAccess(profile);
   const [closet, setCloset] = useState(INITIAL_CLOSET);
   const [mode, setMode] = useState('easy');
   const [visualMode, setVisualMode] = useState('no-pics');
@@ -74,19 +76,27 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
   }, [user?.id]);
 
   const handleModeSwitch = (targetMode) => {
-    if (targetMode === 'hard' && !isPro) {
-      onOpenPaywall('Hard Mode ("Tour Stylist") & 3-Day Trip Packer');
+    if (targetMode === 'hard' && !proAccess) {
+      onOpenPaywall?.('Hard Mode ("Tour Stylist") & 3-Day Trip Packer');
       return;
     }
     setMode(targetMode);
   };
 
   const handleVisualSwitch = (targetVisual) => {
-    if (targetVisual === 'pics' && !isPro) {
-      onOpenPaywall('Pictures Mode (AI Flat-Lay Closet)');
+    if (targetVisual === 'pics' && !proAccess) {
+      onOpenPaywall?.('Pictures Mode (AI Flat-Lay Closet)');
       return;
     }
     setVisualMode(targetVisual);
+  };
+
+  const openTryOn = () => {
+    if (!proAccess) {
+      onOpenPaywall?.('Photos / Virtual Try-On');
+      return;
+    }
+    setPrepSurface('try-on');
   };
 
   const freshItems = closet.filter((item) => item.lastWornDays >= 3);
@@ -147,13 +157,13 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
           type="button"
           role="tab"
           aria-selected={prepSurface === 'try-on'}
-          onClick={() => setPrepSurface('try-on')}
+          onClick={openTryOn}
           className={`min-h-[44px] rounded-xl text-sm font-semibold border ${
             prepSurface === 'try-on' ? 'bg-emerald-700 text-white border-emerald-700' : ''
           }`}
           style={prepSurface !== 'try-on' ? { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } : {}}
         >
-          Try-On
+          Try-On {!proAccess && <Lock size={11} className="inline opacity-75" />}
         </button>
       </div>
 
@@ -209,7 +219,7 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
             }
           >
             <span className="flex items-center gap-1.5 text-xs font-semibold">
-              <Sliders size={14} /> Stay-On {!isPro && <Lock size={11} className="opacity-75" />}
+              <Sliders size={14} /> Stay-On {!proAccess && <Lock size={11} className="opacity-75" />}
             </span>
             <span
               className="block text-[11px] mt-1 leading-snug font-normal"
@@ -235,7 +245,7 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
               visualMode === 'pics' ? 'bg-emerald-700 text-white shadow-sm' : ''
             }`}
           >
-            <Image size={14} /> Photos {!isPro && <Lock size={11} className="opacity-75" />}
+            <Image size={14} /> Photos {!proAccess && <Lock size={11} className="opacity-75" />}
           </button>
         </div>
       </div>
@@ -345,7 +355,7 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
         </div>
       </div>
 
-      {mode === 'hard' && isPro && (
+      {mode === 'hard' && proAccess && (
         <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-gold)' }}>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
             <Luggage size={15} /> Tour Stylist • 3-Day Golf Trip Capsule
@@ -373,7 +383,7 @@ export default function PrepWardrobe({ isPro = false, onOpenPaywall }) {
       {addModalOpen && (
         <AddClosetModal
           userId={user?.id}
-          isPro={isPro}
+          isPro={proAccess}
           currentCount={closet.length}
           onClose={() => setAddModalOpen(false)}
           onSaved={(newItem) => setCloset((prev) => [newItem, ...prev])}

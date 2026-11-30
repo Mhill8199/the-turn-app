@@ -3,6 +3,8 @@ import * as mapboxglNamespace from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { supabase } from '../lib/supabase';
 import { useUnits } from '../utils/distanceUnits';
+import { useAuth } from '../context/AuthContext';
+import { hasProAccess } from '../utils/entitlements';
 import { fetchGreenSlope, ringsAsLngLat } from '../utils/courseGeometryService';
 
 const mapboxgl = mapboxglNamespace.default?.Map ? mapboxglNamespace.default : mapboxglNamespace;
@@ -1084,6 +1086,8 @@ export default function SatelliteHoleMap({
   isRoundActive = false,
   fill = false,
 }) {
+  const { profile } = useAuth();
+  const greenMapsOpen = hasProAccess(profile) && viewMode === 'green';
   const { formatDistance, distanceUnit } = useUnits();
   const fullscreen = Boolean(fill || isRoundActive);
   const holeNum = hole?.number ?? holeNumber ?? null;
@@ -1170,7 +1174,7 @@ export default function SatelliteHoleMap({
   onRegisterRef.current = onRegister;
   onHolePointRef.current = onHolePoint;
   placeModeRef.current = placeMode;
-  viewModeRef.current = viewMode;
+  viewModeRef.current = greenMapsOpen ? 'green' : (viewMode === 'green' ? 'hole' : viewMode);
   holeNumRef.current = holeNum;
   saveEndsRef.current = (which, point) => {
     const number = holeNumRef.current;
@@ -1483,7 +1487,7 @@ export default function SatelliteHoleMap({
     if (size.width < 40 || size.height < 40) return;
     const frameKey = `${frameCourseId}:${holeNum ?? ''}`;
     const greenCenter = finiteLngLat(layoutHole?.greenCenter) || (playing.green ? [playing.green.lon, playing.green.lat] : null);
-    if (viewMode === 'green') {
+    if (greenMapsOpen) {
       greenViewRef.current = true;
       if (greenCenter) {
         try {
@@ -1558,7 +1562,7 @@ export default function SatelliteHoleMap({
     } catch {
       setMapError('Could not frame this hole.');
     }
-  }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height, viewMode]);
+  }, [mapReady, frameCourseId, holeNum, layoutHole, holeFeatures, playing, size.width, size.height, viewMode, greenMapsOpen]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1925,7 +1929,7 @@ export default function SatelliteHoleMap({
             </button>
           </div>
         ) : null}
-        {viewMode === 'green' ? (
+        {greenMapsOpen ? (
           <div className="pointer-events-none absolute left-2 z-30 w-44 rounded-2xl border border-white/15 bg-[#0B0D0C]/90 p-3 text-white backdrop-blur-md" style={{ top: fullscreen ? '7.5rem' : '3.5rem' }}>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Green</div>
             <div className="mt-1 space-y-0.5 text-xs">

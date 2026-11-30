@@ -5,6 +5,7 @@ import StockBag from './StockBag';
 import { useAuth } from '../context/AuthContext';
 import { BAG_EVENT, readPerformance, writeBag } from '../utils/clubBag';
 import { useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
+import { hasProAccess } from '../utils/entitlements';
 
 const EM = '\u2014';
 const TABS = ['Distance', 'Performance', 'Course Fit'];
@@ -107,8 +108,9 @@ function SgRow({ club, maxAbs }) {
 
 const EMPTY_SHOTS = 'Play a round to log live shot distances & performance trends';
 
-export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPaywall }) {
-  const { user } = useAuth();
+export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
+  const { user, profile } = useAuth();
+  const proAccess = hasProAccess(profile);
   const { distanceUnit, formatDistance } = useUnits();
   const [tab, setTab] = useState('Distance');
   const [mode, setMode] = useState('distance');
@@ -167,7 +169,16 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
         <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Clubs</p>
         <h1 className="text-2xl font-bold tracking-tight">Bag</h1>
       </div>
-      <TabBar tab={tab} setTab={setTab} />
+      <TabBar
+        tab={tab}
+        setTab={(name) => {
+          if (name === 'Performance' && !proAccess) {
+            onOpenPaywall?.('Advanced Strokes Gained');
+            return;
+          }
+          setTab(name);
+        }}
+      />
 
       {tab === 'Distance' ? (
         <div className="space-y-3">
@@ -307,7 +318,7 @@ export default function ClubsHub({ clubs = [], setClubs, isPro = false, onOpenPa
       ) : null}
 
       {tab === 'Course Fit' ? (
-        <PrepWardrobe isPro={isPro} onOpenPaywall={onOpenPaywall} />
+        <PrepWardrobe onOpenPaywall={onOpenPaywall} />
       ) : null}
     </div>
   );

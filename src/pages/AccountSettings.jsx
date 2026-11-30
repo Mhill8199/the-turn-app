@@ -9,6 +9,7 @@ import { useTheme } from '../context/ThemeContext';
 import { saveHomeCourse } from '../utils/homeCourse';
 import { FOURS_DIVISIONS, normalizeDivision } from '../utils/matchmaking';
 import { useUnits } from '../utils/distanceUnits';
+import { hasProAccess } from '../utils/entitlements';
 
 const GENDERS = [
   { id: 'male', label: 'Male' },
@@ -95,7 +96,10 @@ export default function AccountSettings({
   };
 
   const email = safeUser?.email || 'Not signed in';
-  const passActive = Boolean(studentPass?.verified);
+  const studentActive = safeProfile?.student_pass_active === true
+    || (Boolean(studentPass?.verified) && Boolean(studentPass?.expiresAt) && new Date(studentPass.expiresAt) > new Date());
+  const proAccess = hasProAccess({ ...(safeProfile || {}), student_pass_active: studentActive });
+  const passActive = studentActive;
 
   return (
     <div className="min-h-full space-y-4 bg-[#0B0D0C] pb-4 text-white">
@@ -191,6 +195,7 @@ export default function AccountSettings({
       <button
         type="button"
         onClick={() => onOpenStudentPass?.()}
+        aria-pressed={proAccess}
         className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] px-4 text-left text-sm font-semibold"
       >
         {passActive ? 'Student Pass Active' : 'Student Pass'}

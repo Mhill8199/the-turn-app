@@ -1,6 +1,8 @@
 ﻿import { useState } from 'react';
 import { X, Upload, Lock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
+import { hasProAccess } from '../utils/entitlements';
 
 const SWATCH_PRESETS = [
   { name: 'Pure White', hex: '#F8F8F6' },
@@ -13,7 +15,9 @@ const SWATCH_PRESETS = [
   { name: 'Coral / Tropic', hex: '#E06D53' },
 ];
 
-export default function AddClosetModal({ userId, isPro, currentCount, onClose, onSaved, onTriggerPaywall }) {
+export default function AddClosetModal({ userId, currentCount, onClose, onSaved, onTriggerPaywall }) {
+  const { profile } = useAuth();
+  const isPro = hasProAccess(profile);
   const [category, setCategory] = useState('top');
   const [brand, setBrand] = useState('');
   const [name, setName] = useState('');
