@@ -4,6 +4,7 @@
  * Search hits stay in the course catalog. They are not written as geometries.
  * Hole geometry is loaded by exact golf_intel id and [lng, lat]. Overpass verifies
  * polygons only when the proxy has no rings. Estimated shapes are not cached.
+ * Real cart paths, boundary, rough, and woods may be cached. Synthetic corridors are not.
  */
 
 import { supabase } from '../lib/supabase';
@@ -274,6 +275,21 @@ function withCenters(record, normalized) {
     lon: tee ? tee[0] : (finite(record.lon) ?? record.lon),
     tees: Array.isArray(normalized?.tees) ? normalized.tees : (record.tees || []),
     isSynthetic: normalized?.isSynthetic === true || record.isSynthetic === true,
+    ...pickLandscape(normalized, record),
+  };
+}
+
+function pickLandscape(primary, fallback) {
+  const read = (key) => {
+    if (primary && primary[key] != null) return primary[key];
+    if (fallback && fallback[key] != null) return fallback[key];
+    return null;
+  };
+  return {
+    cartPaths: read('cartPaths'),
+    courseBoundary: read('courseBoundary'),
+    roughPolygons: read('roughPolygons'),
+    woodsPolygons: read('woodsPolygons'),
   };
 }
 
@@ -332,7 +348,27 @@ function geometryFromRings(rings) {
 function overpassQuery(lat, lng) {
   const la = Number(lat).toFixed(5);
   const lo = Number(lng).toFixed(5);
-  return `[out:json][timeout:25];(way["leisure"="golf_course"](around:1500,${la},${lo});relation["leisure"="golf_course"](around:1500,${la},${lo});way["golf"="hole"](around:1500,${la},${lo});relation["golf"="hole"](around:1500,${la},${lo});way["golf"="green"](around:1500,${la},${lo});relation["golf"="green"](around:1500,${la},${lo});way["golf"="tee"](around:1500,${la},${lo});relation["golf"="tee"](around:1500,${la},${lo});way["golf"="fairway"](around:1500,${la},${lo});relation["golf"="fairway"](around:1500,${la},${lo});way["golf"="bunker"](around:1500,${la},${lo});relation["golf"="bunker"](around:1500,${la},${lo}););out geom;`;
+  const around = `(around:1500,${la},${lo})`;
+  return `[out:json][timeout:25];(
+way["leisure"="golf_course"]${around};
+relation["leisure"="golf_course"]${around};
+way["golf"="hole"]${around};
+relation["golf"="hole"]${around};
+way["golf"="green"]${around};
+relation["golf"="green"]${around};
+way["golf"="tee"]${around};
+relation["golf"="tee"]${around};
+way["golf"="fairway"]${around};
+relation["golf"="fairway"]${around};
+way["golf"="bunker"]${around};
+relation["golf"="bunker"]${around};
+way["golf"="cartpath"]${around};
+way["highway"="path"]["golf"]${around};
+way["highway"~"^(path|track|service)$"]${around};
+way["golf"="rough"]${around};
+way["natural"="wood"]${around};
+way["landuse"="forest"]${around};
+);out geom;`;
 }
 
 function osmRef(tags) {
