@@ -98,6 +98,8 @@ interface GeoPlace {
   country: string;
   lat: number | null;
   lon: number | null;
+  street?: string;
+  postalCode?: string;
 }
 
 interface Club extends GeoPlace {
@@ -119,6 +121,8 @@ interface Club extends GeoPlace {
   coordinates?: LngLat | null;
   distanceMiles?: number | null;
   distanceKm?: number | null;
+  streetAddress?: string;
+  fullAddress?: string;
 }
 
 interface TeeGroup {
@@ -138,6 +142,82 @@ function abbreviateState(value: string): string {
 function blankPlace(value: string) {
   const trimmed = value.trim();
   return !trimmed || trimmed.toLowerCase() === 'location pending';
+}
+
+function joinHouseStreet(house: string, road: string): string {
+  const number = house.trim();
+  const street = road.trim();
+  if (number && street && !street.toLowerCase().startsWith(number.toLowerCase())) return `${number} ${street}`;
+  return street || number;
+}
+
+function streetLine(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  return trimmed.includes(',') ? trimmed.split(',')[0].trim() : trimmed;
+}
+
+function postalFromText(value: string): string {
+  const match = value.match(/\b(\d{5}(?:-\d{4})?)\b/);
+  return match ? match[1] : '';
+}
+
+function streetFromRecord(record: JsonRecord | null): { street: string; postalCode: string } {
+  if (!record) return { street: '', postalCode: '' };
+  const location = asRecord(record.location) || asRecord(record.Location);
+  const address = asRecord(record.address) || asRecord(record.Address);
+  const tags = asRecord(record.tags);
+  const addressText = typeof record.address === 'string'
+    ? record.address
+    : (typeof record.Address === 'string' ? record.Address : (typeof location?.address === 'string' ? String(location.address) : ''));
+  const street = streetLine(joinHouseStreet(
+    text(address?.housenumber, address?.house_number, address?.houseNumber, tags?.['addr:housenumber']),
+    text(
+      record.street, record.streetAddress, record.Street,
+      address?.street, address?.streetAddress, address?.road, address?.address1, address?.line1, address?.addressLine1,
+      location?.street, location?.streetAddress,
+      tags?.['addr:street'], tags?.['addr:full'],
+    ),
+  ) || streetLine(addressText));
+  const postalCode = text(
+    record.zip, record.zipCode, record.postalCode, record.postal_code, record.postcode,
+    address?.zip, address?.zipCode, address?.postalCode, address?.postal_code, address?.postcode,
+    location?.zip, location?.postalCode, location?.postal_code, location?.postcode,
+    tags?.['addr:postcode'], tags?.postal_code,
+    postalFromText(addressText),
+  );
+  return { street, postalCode };
+}
+
+function usableStreet(street: string, city: string, state: string): string {
+  const road = street.trim();
+  if (!road) return '';
+  const lower = road.toLowerCase();
+  const cityName = city.trim().toLowerCase();
+  const stateName = state.trim().toLowerCase();
+  const cityState = [cityName, stateName].filter(Boolean).join(', ');
+  if ((cityName && lower === cityName) || (stateName && lower === stateName) || (cityState && lower === cityState)) return '';
+  return road;
+}
+
+function formatMailingAddress(street: string, city: string, state: string, postalCode: string): string {
+  const road = usableStreet(street, city, state);
+  const cityState = [city.trim(), abbreviateState(state)].filter((part) => part && !blankPlace(part)).join(', ');
+  if (!road) return cityState;
+  const tail = [cityState, postalCode.trim()].filter(Boolean).join(' ');
+  return tail ? `${road}, ${tail}` : road;
+}
+
+function applyMailing(club: Club): Club {
+  const street = usableStreet(text(club.street, club.streetAddress), text(club.city), text(club.state));
+  const postalCode = text(club.postalCode);
+  return {
+    ...club,
+    street,
+    streetAddress: street,
+    postalCode,
+    fullAddress: formatMailingAddress(street, text(club.city), text(club.state), postalCode),
+  };
 }
 
 function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -406,12 +486,17 @@ function locationOf(row: JsonRecord): GeoPlace {
   let city = '';
   let state = '';
   let country = '';
+  let street = '';
+  let postalCode = '';
   let lat: number | null = null;
   let lon: number | null = null;
   for (const record of records) {
     const location = asRecord(record.location) || asRecord(record.Location);
     const address = asRecord(record.address) || asRecord(record.Address);
     const tags = asRecord(record.tags);
+    const found = streetFromRecord(record);
+    if (!street && found.street) street = found.street;
+    if (!postalCode && found.postalCode) postalCode = found.postalCode;
     if (!city) {
       city = text(
         record.City, record.city, record.cityName, location?.city, address?.city,
@@ -428,7 +513,7 @@ function locationOf(row: JsonRecord): GeoPlace {
     if (lat == null) lat = num(record.Latitude ?? record.latitude ?? record.lat ?? record.Lat);
     if (lon == null) lon = num(record.Longitude ?? record.longitude ?? record.lon ?? record.lng ?? record.Lng ?? record.long);
   }
-  return { city, state: abbreviateState(state), country, lat, lon };
+  return { city, state: abbreviateState(state), country, lat, lon, street: usableStreet(street, city, state), postalCode };
 }
 
 function searchRows(payload: unknown): JsonRecord[] {
@@ -508,11 +593,15 @@ function placePatch(row: JsonRecord): Partial<GeoPlace> {
   const tags = asRecord(row.tags);
   const city = text(row.city, row.City, location?.city, address?.city, row.town, row.municipality, tags?.['addr:city']);
   const state = abbreviateState(text(row.state, row.State, location?.state, address?.state, row.region, tags?.['addr:state']));
+  const found = streetFromRecord(row);
   const lat = num(row.lat ?? row.latitude ?? location?.lat ?? address?.lat);
   const lon = num(row.lon ?? row.lng ?? row.longitude ?? location?.lon ?? address?.lon);
+  const street = usableStreet(found.street, city, state);
   return {
     ...(city ? { city } : {}),
     ...(state ? { state } : {}),
+    ...(street ? { street } : {}),
+    ...(found.postalCode ? { postalCode: found.postalCode } : {}),
     ...(lat != null ? { lat } : {}),
     ...(lon != null ? { lon } : {}),
   };
@@ -525,7 +614,7 @@ function clubsFromSearch(payload: unknown): Club[] {
     const key = searchDedupeKey(text(club.clubName, club.facilityName), text(club.courseName, club.layoutName));
     if (!club.name || key === '::' || seen.has(key)) return;
     seen.add(key);
-    clubs.push(club);
+    clubs.push(applyMailing(club));
   };
   for (const row of searchRows(payload)) {
     const facility = asRecord(row.facility) || asRecord(row.Facility);
@@ -559,6 +648,8 @@ function clubsFromSearch(payload: unknown): Club[] {
           city: patch.city || parentPlace.city,
           state: patch.state || parentPlace.state,
           country: parentPlace.country,
+          street: patch.street || parentPlace.street || '',
+          postalCode: patch.postalCode || parentPlace.postalCode || '',
           lat,
           lon,
           tees: metrics.tees,
@@ -595,6 +686,8 @@ function clubsFromSearch(payload: unknown): Club[] {
       city: patch.city || parentPlace.city,
       state: patch.state || parentPlace.state,
       country: parentPlace.country,
+      street: patch.street || parentPlace.street || '',
+      postalCode: patch.postalCode || parentPlace.postalCode || '',
       lat,
       lon,
       tees: metrics.tees,
@@ -1075,6 +1168,10 @@ async function normalizeCourse(publicId: string, payload: JsonRecord, layoutHint
     city: place.city,
     state: place.state,
     country: place.country,
+    street: place.street || '',
+    streetAddress: place.street || '',
+    postalCode: place.postalCode || '',
+    fullAddress: formatMailingAddress(place.street || '', place.city, place.state, place.postalCode || ''),
     lat: teeCenter ? teeCenter[1] : place.lat,
     lon: teeCenter ? teeCenter[0] : place.lon,
     tees,
@@ -1094,7 +1191,7 @@ function mergePayload(detail: JsonRecord, extra: unknown, key: string) {
   if (typeof record.data === 'string' && typeof next.data !== 'string') next.data = record.data;
   if (Array.isArray(record.courses) && !Array.isArray(next.courses)) next.courses = record.courses;
   if (Array.isArray(record.holes) && !Array.isArray(next.holes)) next.holes = record.holes;
-  for (const field of ['name', 'clubName', 'courseName', 'latitude', 'longitude', 'city', 'state', 'country']) {
+  for (const field of ['name', 'clubName', 'courseName', 'latitude', 'longitude', 'city', 'state', 'country', 'street', 'streetAddress', 'postalCode', 'zip', 'fullAddress']) {
     if (next[field] == null && record[field] != null) next[field] = record[field];
   }
   return next;
@@ -1172,15 +1269,23 @@ async function nominatimSearch(name: string): Promise<GeoPlace[]> {
       const city = text(address.city, address.town, address.village, address.county);
       const state = abbreviateState(text(address.state, address['ISO3166-2-lvl4'], address.region));
       const country = text(address.country_code, address.country);
+      const street = usableStreet(
+        joinHouseStreet(text(address.house_number), text(address.road, address.pedestrian, address.footway)),
+        city,
+        state,
+      );
+      const postalCode = text(address.postcode);
       const lat = num(record.lat);
       const lon = num(record.lon);
-      if (!city && !state && lat == null && lon == null) continue;
+      if (!city && !state && !street && lat == null && lon == null) continue;
       places.push({
         city,
         state,
         country: country.length === 2 ? country.toUpperCase() : country,
         lat,
         lon,
+        street,
+        postalCode,
       });
     }
     return places;
@@ -1205,6 +1310,9 @@ async function readCachedPlace(admin: SupabaseClient, publicId: string): Promise
       const city = text(row.city, payload.city);
       const state = abbreviateState(text(row.state, payload.state));
       const country = text(row.country, payload.country);
+      const found = streetFromRecord(payload);
+      const street = text(row.street, payload.street, payload.streetAddress, found.street);
+      const postalCode = text(row.postal_code, row.postalCode, payload.postalCode, payload.zip, found.postalCode);
       const lat = num(row.lat ?? row.latitude ?? payload.lat) ?? (tee ? tee[1] : null);
       const lon = num(row.lng ?? row.lon ?? row.longitude ?? payload.lon) ?? (tee ? tee[0] : null);
       const anchor = tee ? { lat: tee[1], lon: tee[0] } : (lat != null && lon != null ? { lat, lon } : null);
@@ -1215,6 +1323,8 @@ async function readCachedPlace(admin: SupabaseClient, publicId: string): Promise
         country,
         lat,
         lon,
+        street,
+        postalCode,
         anchor,
       };
     } catch {
@@ -1233,36 +1343,65 @@ function mapboxAccessToken() {
   ).trim();
 }
 
-const geocodeMemory = new Map<string, { city: string; state: string }>();
+interface MapboxPlace {
+  street: string;
+  city: string;
+  state: string;
+  postal: string;
+  lookedUp: true;
+}
 
-async function reverseGeocode(lng: number, lat: number): Promise<{ city: string; state: string } | null> {
+function contextRecord(feature: JsonRecord, prefix: string): JsonRecord | null {
+  const context = Array.isArray(feature.context) ? feature.context : [];
+  for (const item of context) {
+    const record = asRecord(item);
+    if (record && text(record.id).startsWith(`${prefix}.`)) return record;
+  }
+  return null;
+}
+
+const geocodeMemory = new Map<string, MapboxPlace>();
+
+async function reverseGeocode(lng: number, lat: number): Promise<MapboxPlace | null> {
   const token = mapboxAccessToken();
   if (!token) return null;
   const key = `${lng.toFixed(3)},${lat.toFixed(3)}`;
   const remembered = geocodeMemory.get(key);
-  if (remembered) return remembered;
+  if (remembered?.lookedUp) return remembered;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=place,region&limit=5&access_token=${encodeURIComponent(token)}`;
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=address,place&limit=5&access_token=${encodeURIComponent(token)}`;
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) return null;
-    const payload = await response.json();
+    const payload = asRecord(await response.json());
+    let street = '';
     let city = '';
     let state = '';
+    let postal = '';
     const features = Array.isArray(payload?.features) ? payload.features : [];
     for (const feature of features) {
       const record = asRecord(feature);
       if (!record) continue;
       const types = Array.isArray(record.place_type) ? record.place_type.map((item) => String(item)) : [];
+      if (!street && types.includes('address')) street = joinHouseStreet(text(record.address), text(record.text));
       if (!city && types.includes('place')) city = text(record.text);
+      if (!city) city = text(contextRecord(record, 'place')?.text);
       if (!state && types.includes('region')) {
         const short = text(asRecord(record.properties)?.short_code);
         state = abbreviateState(short.replace(/^US-/i, '') || text(record.text));
       }
+      if (!state) {
+        const region = contextRecord(record, 'region');
+        if (region) {
+          const short = text(region.short_code, asRecord(region.properties)?.short_code);
+          state = abbreviateState(short.replace(/^US-/i, '') || text(region.text));
+        }
+      }
+      if (!postal) postal = text(contextRecord(record, 'postcode')?.text);
     }
-    if (!city && !state) return null;
-    const place = { city, state };
+    if (!street && !city && !state && !postal) return null;
+    const place: MapboxPlace = { street: usableStreet(street, city, state), city, state, postal, lookedUp: true };
     geocodeMemory.set(key, place);
     return place;
   } catch {
@@ -1274,17 +1413,21 @@ async function reverseGeocode(lng: number, lat: number): Promise<{ city: string;
 
 async function fillBlankCities(clubs: Club[]): Promise<Club[]> {
   await Promise.all(clubs.map(async (club) => {
-    if (!blankPlace(club.city) || club.lat == null || club.lon == null) return;
+    const needsCity = blankPlace(club.city);
+    const needsStreet = !text(club.street, club.streetAddress);
+    if ((!needsCity && !needsStreet) || club.lat == null || club.lon == null) return;
     try {
       const place = await reverseGeocode(club.lon, club.lat);
       if (!place) return;
-      if (blankPlace(club.city) && place.city) club.city = place.city;
+      if (needsCity && place.city) club.city = place.city;
       if (!club.state && place.state) club.state = place.state;
+      if (needsStreet && place.street) club.street = place.street;
+      if (!text(club.postalCode) && place.postal) club.postalCode = place.postal;
     } catch {
       // This course stays blank. The rest of the search still returns.
     }
   }));
-  return clubs;
+  return clubs.map((club) => applyMailing(club));
 }
 
 async function enrichClubs(clubs: Club[]): Promise<Club[]> {
@@ -1293,13 +1436,15 @@ async function enrichClubs(clubs: Club[]): Promise<Club[]> {
   const holeAnchors = new Map<string, { lat: number; lon: number }>();
   if (admin) {
     for (const club of next) {
-      if (!blankPlace(club.city) && club.state && club.lat != null && club.lon != null) continue;
+      if (!blankPlace(club.city) && club.state && text(club.street, club.streetAddress) && club.lat != null && club.lon != null) continue;
       try {
         const cached = await readCachedPlace(admin, club.publicId);
         if (!cached) continue;
         if (blankPlace(club.city) && cached.city) club.city = cached.city;
         if (!club.state && cached.state) club.state = cached.state;
         if (!club.country && cached.country) club.country = cached.country;
+        if (!text(club.street, club.streetAddress) && cached.street) club.street = cached.street;
+        if (!text(club.postalCode) && cached.postalCode) club.postalCode = cached.postalCode;
         if (club.lat == null && cached.lat != null) club.lat = cached.lat;
         if (club.lon == null && cached.lon != null) club.lon = cached.lon;
         if (cached.anchor) holeAnchors.set(club.publicId, cached.anchor);
@@ -1335,6 +1480,8 @@ async function enrichClubs(clubs: Club[]): Promise<Club[]> {
       if (blankPlace(club.city) && pick.city) club.city = pick.city;
       if (!club.state && pick.state) club.state = pick.state;
       if (!club.country && pick.country) club.country = pick.country;
+      if (!text(club.street, club.streetAddress) && pick.street) club.street = pick.street;
+      if (!text(club.postalCode) && pick.postalCode) club.postalCode = pick.postalCode;
       if (club.lat == null) club.lat = pick.lat;
       if (club.lon == null) club.lon = pick.lon;
     }
@@ -1435,6 +1582,8 @@ async function handleHydrate(body: JsonRecord) {
       city: text(normalized.city),
       state: text(normalized.state),
       country: text(normalized.country),
+      street: text(normalized.street, normalized.streetAddress),
+      postalCode: text(normalized.postalCode, normalized.zip),
       lat: num(normalized.lat),
       lon: num(normalized.lon),
     }]);
@@ -1444,6 +1593,10 @@ async function handleHydrate(body: JsonRecord) {
         city: placed.city || normalized.city,
         state: placed.state || normalized.state,
         country: placed.country || normalized.country,
+        street: placed.street || normalized.street || '',
+        streetAddress: placed.streetAddress || placed.street || normalized.streetAddress || '',
+        postalCode: placed.postalCode || normalized.postalCode || '',
+        fullAddress: placed.fullAddress || normalized.fullAddress || '',
         lat: num(normalized.lat) ?? placed.lat,
         lon: num(normalized.lon) ?? placed.lon,
       };
@@ -1458,10 +1611,22 @@ async function handleHydrate(body: JsonRecord) {
       city: '',
       state: text(normalized.state),
       country: text(normalized.country),
+      street: text(normalized.street, normalized.streetAddress),
+      postalCode: text(normalized.postalCode, normalized.zip),
       lat: num(normalized.lat),
       lon: num(normalized.lon),
     }]);
-    if (placed?.city) normalized = { ...normalized, city: placed.city, state: placed.state || normalized.state };
+    if (placed?.city || placed?.street) {
+      normalized = {
+        ...normalized,
+        city: placed.city || normalized.city,
+        state: placed.state || normalized.state,
+        street: placed.street || normalized.street || '',
+        streetAddress: placed.streetAddress || placed.street || normalized.streetAddress || '',
+        postalCode: placed.postalCode || normalized.postalCode || '',
+        fullAddress: placed.fullAddress || normalized.fullAddress || '',
+      };
+    }
   }
   if (admin && normalized.isSynthetic !== true) {
     try {

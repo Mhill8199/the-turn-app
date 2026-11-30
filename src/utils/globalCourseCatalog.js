@@ -411,6 +411,7 @@ function fromNominatim(item) {
   const address = item.address || {};
   const city = address.city || address.town || address.village || address.hamlet || address.suburb || address.municipality || '';
   const state = address.state || '';
+  const street = [address.house_number, address.road || address.pedestrian || address.footway].filter(Boolean).join(' ');
   const name = item.name || String(item.display_name || '').split(',')[0].trim();
   const type = item.osm_type || 'way';
   const osmId = item.osm_id != null ? `${type}:${item.osm_id}` : undefined;
@@ -420,6 +421,9 @@ function fromNominatim(item) {
     name,
     city,
     state,
+    street,
+    streetAddress: street,
+    postalCode: address.postcode || '',
     lat: item.lat,
     lon: item.lon,
     source: 'nominatim',
@@ -432,12 +436,18 @@ function fromOverpassElement(element) {
   if (!name) return null;
   const type = element.type || 'way';
   const osmId = element.id != null ? `${type}:${element.id}` : undefined;
+  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ')
+    || String(tags['addr:full'] || '').split(',')[0].trim();
   return sanitizeCourse({
     id: osmId ? `osm-${type}-${element.id}` : undefined,
     osmId,
     name,
     city: tags['addr:city'] || tags['addr:town'] || tags['addr:suburb'] || '',
     state: tags['addr:state'] || '',
+    street,
+    streetAddress: street,
+    postalCode: tags['addr:postcode'] || tags.postal_code || '',
+    tags,
     lat: element.center?.lat ?? element.lat,
     lon: element.center?.lon ?? element.lon,
     holeCount: tags.holes,

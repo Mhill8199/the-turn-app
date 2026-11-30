@@ -276,6 +276,10 @@ function withCenters(record, normalized) {
     holes,
     city: normalized?.city || record.city,
     state: normalized?.state || record.state,
+    street: normalized?.street || normalized?.streetAddress || record.street || record.streetAddress || '',
+    streetAddress: normalized?.streetAddress || normalized?.street || record.streetAddress || record.street || '',
+    postalCode: normalized?.postalCode || normalized?.postal || normalized?.zip || record.postalCode || record.postal || record.zip || '',
+    fullAddress: normalized?.fullAddress || record.fullAddress || '',
     lat: tee ? tee[1] : (finite(record.lat) ?? record.lat),
     lon: tee ? tee[0] : (finite(record.lon) ?? record.lon),
     tees: Array.isArray(normalized?.tees) ? normalized.tees : (record.tees || []),
@@ -967,8 +971,9 @@ function bucketFromCluster(cluster) {
   return bucket;
 }
 
-function mergeOverpass(record, elements, coordinates) {
-  const landscape = collectLandscape(elements, coordinates);
+function mergeOverpass(record, elements, coordinates, course) {
+  const identity = course || record;
+  let landscape = collectLandscape(elements, coordinates);
   const pieces = [];
   for (const element of elements || []) {
     if (element?.type !== 'way' && element?.type !== 'relation') continue;
@@ -980,6 +985,7 @@ function mergeOverpass(record, elements, coordinates) {
     if (!rings.length) continue;
     const centroid = pieceCentroid(rings) || (kind === 'hole' ? rings[0][Math.floor(rings[0].length / 2)] : null);
     pieces.push({
+      key: element.id == null ? '' : `${element.type}/${element.id}`,
       number,
       kind,
       rings,
@@ -988,27 +994,36 @@ function mergeOverpass(record, elements, coordinates) {
       par: finite(tags.par),
     });
   }
-  const clusters = clusterOsmPieces(pieces);
+  const scoped = scopeOsmPieces(pieces, elements, identity, coordinates);
+  if (scoped.area?.rings?.length) {
+    landscape = { ...landscape, courseBoundary: geometryFromRings(scoped.area.rings) };
+  }
+  const clusters = clusterOsmPieces(scoped.pieces);
   if (!clusters.length) return { ...(record || {}), ...landscape };
   const byNumber = new Map((record?.holes || []).map((hole) => [Number(hole.number), hole]));
-  const anchor = courseAnchorPoint(record, coordinates);
-  const wanted = byNumber.size
+  const wanted = (byNumber.size
     ? [...byNumber.keys()]
-    : [...new Set(clusters.map((cluster) => cluster.number))].filter((number) => number >= 1 && number <= 18);
+    : [...new Set(clusters.map((cluster) => cluster.number))].filter((number) => number >= 1 && number <= 18)
+  ).sort((a, b) => a - b);
+  const matched = [];
   for (const number of wanted) {
     const options = clusters.filter((cluster) => cluster.number === number);
     if (!options.length) continue;
     const hole = byNumber.get(number) || { number, par: null, yardage: null, handicap: null };
+    const layoutCentroid = matched.length >= 2 ? averagePoint(matched) : null;
+    const anchor = layoutCentroid || courseAnchorPoint(identity, coordinates);
+    const distanceWeight = layoutCentroid ? 0.35 : 0.02;
     let best = options[0];
     let bestScore = Infinity;
     for (const option of options) {
-      const score = scoreOsmCluster(option, hole, anchor);
+      const score = scoreOsmCluster(option, hole, anchor, distanceWeight);
       if (score < bestScore) {
         best = option;
         bestScore = score;
       }
     }
-    if (anchor && best.centroid && metersBetween(best.centroid, anchor) > 2200) continue;
+    const limit = layoutCentroid ? 2800 : 6000;
+    if (anchor && best.centroid && metersBetween(best.centroid, anchor) > limit) continue;
     const bucket = bucketFromCluster(best);
     const next = { ...hole, isSynthetic: false };
     if (!holeHasRealRing(hole)) {
@@ -1017,8 +1032,17 @@ function mergeOverpass(record, elements, coordinates) {
       if (bucket.bunker.length) next.bunkers = geometryFromRings(bucket.bunker);
       if (bucket.green.length) next.green = geometryFromRings(bucket.green);
     }
-    if (bucket.line && !asPair(next.teeCenter)) next.teeCenter = bucket.line[0];
-    if (bucket.line && !asPair(next.greenCenter)) next.greenCenter = bucket.line[bucket.line.length - 1];
+    const greenCenter = pieceCentroid(bucket.green);
+    let lineStart = bucket.line?.[0] || null;
+    let lineEnd = bucket.line?.length ? bucket.line[bucket.line.length - 1] : null;
+    if (lineStart && lineEnd && greenCenter && metersBetween(lineStart, greenCenter) + 8 < metersBetween(lineEnd, greenCenter)) {
+      const swap = lineStart;
+      lineStart = lineEnd;
+      lineEnd = swap;
+    }
+    if (!asPair(next.teeCenter)) next.teeCenter = pieceCentroid(bucket.tee) || lineStart;
+    if (!asPair(next.greenCenter)) next.greenCenter = greenCenter || lineEnd;
+    if (best.centroid) matched.push(best.centroid);
     byNumber.set(number, next);
   }
   const holes = [...byNumber.values()].sort((a, b) => Number(a.number) - Number(b.number));
@@ -1034,13 +1058,136 @@ function mergeOverpass(record, elements, coordinates) {
   };
 }
 
+function holesLackGps(record) {
+  const holes = Array.isArray(record?.holes) ? record.holes : [];
+  const scored = holes.filter((hole) => finite(hole?.par) != null || finite(hole?.yardage ?? hole?.yards) != null);
+  const pool = scored.length ? scored : holes;
+  if (!pool.length) return true;
+  const located = pool.filter((hole) => (
+    (asPair(hole?.teeCenter) || pairFromPoint(hole?.tee))
+    && (asPair(hole?.greenCenter) || pairFromPoint(hole?.green))
+  ));
+  return located.length < Math.min(9, pool.length);
+}
+
 function cacheIsUsable(cached, forceRefresh) {
   if (forceRefresh || !cached || cached.isSynthetic === true) return false;
   if (!Array.isArray(cached.holes) || !cached.holes.length) return false;
   if (cached.holes.some((hole) => hole?.isSynthetic === true)) return false;
   if (!Array.isArray(cached.tees)) return false;
   if (cached.coordOrder !== 'lnglat') return false;
+  if (holesLackGps(cached) && !courseHasRealRings(cached)) return false;
   return cached.source === 'golf-intel' || cached.source === 'openstreetmap';
+}
+
+function scorecardRows(course) {
+  if (Array.isArray(course?.holes) && course.holes.length) return course.holes;
+  const tee = (Array.isArray(course?.tees) ? course.tees : []).find((item) => Array.isArray(item?.holes) && item.holes.length);
+  return tee?.holes || [];
+}
+
+function seedScorecard(record, course) {
+  const holes = Array.isArray(record?.holes) ? record.holes : [];
+  const hasCard = holes.some((hole) => finite(hole?.par) != null || finite(hole?.yardage ?? hole?.yards) != null);
+  if (hasCard || !course) return record;
+  const rows = scorecardRows(course);
+  if (!rows.length) return record;
+  return {
+    ...record,
+    holes: rows.map((hole, index) => ({
+      number: finite(hole?.number ?? hole?.holeNumber) ?? index + 1,
+      par: finite(hole?.par),
+      yardage: finite(hole?.yardage ?? hole?.yards),
+      handicap: finite(hole?.handicap ?? hole?.hcp ?? hole?.strokeIndex),
+      isSynthetic: false,
+    })).filter((hole) => hole.number >= 1 && hole.number <= 18),
+  };
+}
+
+function annotateGreenYardages(record) {
+  if (!record || !Array.isArray(record.holes)) return record;
+  const holes = record.holes.map((hole) => {
+    const tee = asPair(hole?.teeCenter) || pairFromPoint(hole?.tee);
+    const rings = ringsAsLngLat(hole?.green);
+    const green = asPair(hole?.greenCenter) || firstCentroid(rings) || pairFromPoint(hole?.green);
+    if (!tee || !green) return hole;
+    const points = rings.flat().map(asPair).filter(Boolean);
+    let front = null;
+    let back = null;
+    let center = green;
+    if (points.length >= 3) {
+      let minAlong = Infinity;
+      let maxAlong = -Infinity;
+      const lat = ((tee[1] + green[1]) * Math.PI) / 360;
+      const axisX = (green[0] - tee[0]) * Math.cos(lat) * 111320;
+      const axisY = (green[1] - tee[1]) * 110540;
+      const axisLength = Math.hypot(axisX, axisY) || 1;
+      for (const point of points) {
+        const east = (point[0] - tee[0]) * Math.cos(lat) * 111320;
+        const north = (point[1] - tee[1]) * 110540;
+        const along = (east * axisX + north * axisY) / axisLength;
+        if (along < minAlong) {
+          minAlong = along;
+          front = point;
+        }
+        if (along > maxAlong) {
+          maxAlong = along;
+          back = point;
+        }
+      }
+      center = firstCentroid(rings) || green;
+    }
+    const yardsFromTee = (point) => {
+      if (!point) return null;
+      const yards = metersBetween(tee, point) / YARDS_TO_METERS;
+      return Number.isFinite(yards) ? Math.round(yards) : null;
+    };
+    return {
+      ...hole,
+      teeCenter: tee,
+      greenCenter: center,
+      frontYards: yardsFromTee(front),
+      centerYards: yardsFromTee(center),
+      backYards: yardsFromTee(back),
+    };
+  });
+  return { ...record, holes };
+}
+
+async function attachElevationDeltas(record, signal) {
+  const holes = Array.isArray(record?.holes) ? record.holes : [];
+  const pending = holes.filter((hole) => finite(hole?.elevationDeltaFt) == null && asPair(hole?.teeCenter) && asPair(hole?.greenCenter));
+  if (!pending.length) return record;
+  const latitudes = [];
+  const longitudes = [];
+  pending.forEach((hole) => {
+    const tee = asPair(hole.teeCenter);
+    const green = asPair(hole.greenCenter);
+    latitudes.push(tee[1], green[1]);
+    longitudes.push(tee[0], green[0]);
+  });
+  const response = await fetch(
+    `https://api.open-meteo.com/v1/elevation?latitude=${latitudes.join(',')}&longitude=${longitudes.join(',')}`,
+    { signal }
+  );
+  if (!response.ok) return record;
+  const payload = await response.json();
+  const values = Array.isArray(payload?.elevation) ? payload.elevation : [];
+  const deltas = new Map();
+  pending.forEach((hole, index) => {
+    const teeMeters = values[index * 2];
+    const greenMeters = values[index * 2 + 1];
+    if (typeof teeMeters !== 'number' || typeof greenMeters !== 'number') return;
+    deltas.set(Number(hole.number), Math.round((greenMeters - teeMeters) * 3.28084));
+  });
+  if (!deltas.size) return record;
+  return {
+    ...record,
+    holes: holes.map((hole) => {
+      const delta = deltas.get(Number(hole.number));
+      return delta == null ? hole : { ...hole, elevationDeltaFt: delta };
+    }),
+  };
 }
 
 function textPlace(...values) {
@@ -1051,14 +1198,149 @@ function textPlace(...values) {
   return '';
 }
 
+function joinHouseStreet(house, road) {
+  const number = textPlace(house);
+  const street = textPlace(road);
+  if (number && street && !street.toLowerCase().startsWith(number.toLowerCase())) return `${number} ${street}`;
+  return street || number;
+}
+
+function streetLine(value) {
+  const text = textPlace(value);
+  if (!text) return '';
+  return text.includes(',') ? text.split(',')[0].trim() : text;
+}
+
+function postalFromText(value) {
+  const match = textPlace(value).match(/\b(\d{5}(?:-\d{4})?)\b/);
+  return match ? match[1] : '';
+}
+
+function recordStreet(source) {
+  if (!source || typeof source !== 'object') return { street: '', postal: '' };
+  const tags = source.tags && typeof source.tags === 'object' ? source.tags : {};
+  const address = source.address && typeof source.address === 'object' ? source.address : {};
+  const location = source.location && typeof source.location === 'object' ? source.location : {};
+  const addressText = typeof source.address === 'string'
+    ? source.address
+    : (typeof location.address === 'string' ? location.address : '');
+  const street = joinHouseStreet(
+    address.housenumber || address.house_number || address.houseNumber || tags['addr:housenumber'],
+    address.street || address.streetAddress || address.road || address.address1 || address.line1 || address.addressLine1
+      || source.street || source.streetAddress || location.street || location.streetAddress || tags['addr:street'] || tags['addr:full'],
+  ) || streetLine(addressText);
+  const postal = textPlace(
+    source.postalCode, source.postal, source.zip, source.zipCode, source.postal_code, source.postcode,
+    address.postalCode, address.postal_code, address.zip, address.zipCode, address.postcode,
+    location.postalCode, location.zip, location.postal_code, location.postcode,
+    tags['addr:postcode'], tags.postal_code,
+    postalFromText(addressText),
+  );
+  return { street: streetLine(street), postal };
+}
+
+function usableStreet(street, city, state) {
+  const road = textPlace(street);
+  if (!road) return '';
+  const lower = road.toLowerCase();
+  const cityName = textPlace(city).toLowerCase();
+  const stateName = textPlace(state).toLowerCase();
+  const cityState = [cityName, stateName].filter(Boolean).join(', ');
+  if (cityName && lower === cityName) return '';
+  if (stateName && lower === stateName) return '';
+  if (cityState && lower === cityState) return '';
+  return road;
+}
+
 export function coursePlace(course) {
   const location = course?.location && typeof course.location === 'object' ? course.location : {};
   const address = course?.address && typeof course.address === 'object' ? course.address : {};
   const tags = course?.tags && typeof course.tags === 'object' ? course.tags : {};
+  const found = recordStreet(course);
+  const city = textPlace(course?.city, location.city, address.city, course?.town, course?.municipality, tags['addr:city'], tags['addr:town']);
+  const state = textPlace(course?.state, location.state, address.state, course?.region, tags['addr:state']);
   return {
-    city: textPlace(course?.city, location.city, address.city, course?.town, course?.municipality, tags['addr:city']),
-    state: textPlace(course?.state, location.state, address.state, course?.region, tags['addr:state']),
+    city,
+    state,
+    street: usableStreet(textPlace(course?.streetAddress, found.street), city, state),
+    postal: textPlace(found.postal),
   };
+}
+
+/** "36211 Champions Dr, Beaumont, CA 92223", or "City, State" when the street is unknown. */
+export function formatCourseAddress(course) {
+  if (!course || typeof course !== 'object') return '';
+  const place = coursePlace(course);
+  const cityState = [place.city, place.state].filter(Boolean).join(', ');
+  if (place.street) {
+    const tail = [cityState, place.postal].filter(Boolean).join(' ');
+    return tail ? `${place.street}, ${tail}` : place.street;
+  }
+  const explicit = textPlace(course.fullAddress);
+  if (explicit && explicit.toLowerCase() !== cityState.toLowerCase() && /\d/.test(explicit)) return explicit;
+  return cityState;
+}
+
+function writeAddress(course, place) {
+  if (!course || !place) return course;
+  if (place.city && !textPlace(course.city)) course.city = place.city;
+  if (place.state && !textPlace(course.state)) course.state = place.state;
+  const street = usableStreet(place.street, course.city || place.city, course.state || place.state);
+  if (street && !textPlace(course.street, course.streetAddress)) {
+    course.street = street;
+    course.streetAddress = street;
+  }
+  if (place.postal && !textPlace(course.postalCode, course.postal, course.zip)) course.postalCode = place.postal;
+  const full = formatCourseAddress(course);
+  if (full) course.fullAddress = full;
+  return course;
+}
+
+function addressFromOsmElements(elements) {
+  const place = { street: '', city: '', state: '', postal: '' };
+  for (const element of elements || []) {
+    const tags = element?.tags;
+    if (!tags || typeof tags !== 'object') continue;
+    const street = joinHouseStreet(tags['addr:housenumber'], tags['addr:street']) || streetLine(tags['addr:full']);
+    if (!place.street && street) place.street = street;
+    if (!place.city) place.city = textPlace(tags['addr:city'], tags['addr:town']);
+    if (!place.state) place.state = textPlace(tags['addr:state']);
+    if (!place.postal) place.postal = textPlace(tags['addr:postcode'], tags.postal_code);
+  }
+  if (!place.street && !place.city && !place.state && !place.postal) return null;
+  return place;
+}
+
+function contextItem(feature, prefix) {
+  const context = Array.isArray(feature?.context) ? feature.context : [];
+  return context.find((item) => String(item?.id || '').startsWith(`${prefix}.`)) || null;
+}
+
+function placeFromMapbox(payload) {
+  let street = '';
+  let city = '';
+  let state = '';
+  let postal = '';
+  for (const feature of payload?.features || []) {
+    const types = Array.isArray(feature?.place_type) ? feature.place_type : [];
+    if (!street && types.includes('address')) street = joinHouseStreet(feature?.address, feature?.text);
+    if (!city && types.includes('place')) city = textPlace(feature?.text);
+    if (!city) city = textPlace(contextItem(feature, 'place')?.text);
+    if (!state && types.includes('region')) {
+      const short = String(feature?.properties?.short_code || '').replace(/^US-/i, '');
+      state = textPlace(short, feature?.text);
+    }
+    if (!state) {
+      const region = contextItem(feature, 'region');
+      if (region) {
+        const short = String(region.short_code || region?.properties?.short_code || '').replace(/^US-/i, '');
+        state = textPlace(short, region.text);
+      }
+    }
+    if (!postal) postal = textPlace(contextItem(feature, 'postcode')?.text);
+  }
+  if (!street && !city && !state && !postal) return null;
+  return { street, city, state, postal, streetChecked: true };
 }
 
 const PLACE_CACHE_KEY = 'the-turn-place-cache';
@@ -1072,54 +1354,69 @@ function readPlaceCache(lng, lat) {
   try {
     const map = JSON.parse(localStorage.getItem(PLACE_CACHE_KEY) || '{}');
     const row = map?.[placeCacheKey(lng, lat)];
-    if (!row?.city && !row?.state) return null;
-    return { city: textPlace(row.city), state: textPlace(row.state) };
+    if (!row || typeof row !== 'object') return null;
+    const place = {
+      street: textPlace(row.street),
+      city: textPlace(row.city),
+      state: textPlace(row.state),
+      postal: textPlace(row.postal, row.postalCode),
+      streetChecked: row.streetChecked === true || Boolean(textPlace(row.street)),
+    };
+    if (!place.street && !place.city && !place.state && !place.postal) return null;
+    return place;
   } catch {
     return null;
   }
 }
 
 function writePlaceCache(lng, lat, place) {
-  if (typeof localStorage === 'undefined' || (!place?.city && !place?.state)) return;
+  if (typeof localStorage === 'undefined' || (!place?.street && !place?.city && !place?.state && !place?.postal)) return;
   try {
     const map = JSON.parse(localStorage.getItem(PLACE_CACHE_KEY) || '{}');
     const entries = Object.entries(map).slice(-80);
     const next = Object.fromEntries(entries);
-    next[placeCacheKey(lng, lat)] = { city: place.city || '', state: place.state || '' };
+    next[placeCacheKey(lng, lat)] = {
+      street: place.street || '',
+      city: place.city || '',
+      state: place.state || '',
+      postal: place.postal || '',
+      streetChecked: true,
+    };
     localStorage.setItem(PLACE_CACHE_KEY, JSON.stringify(next));
   } catch {
-    // The course object still carries the city for this render.
+    // The course object still carries the address for this render.
   }
 }
 
+function courseLngLat(course) {
+  if (Array.isArray(course?.coordinates) && course.coordinates.length >= 2) {
+    const pair = toLngLat(course.coordinates[0], course.coordinates[1]);
+    if (pair) return pair;
+  }
+  const lat = finite(course?.lat ?? course?.latitude);
+  const lon = finite(course?.lon ?? course?.lng ?? course?.longitude);
+  if (lat == null || lon == null) return null;
+  return toLngLat(lon, lat);
+}
+
 async function reverseGeocodePlace(lng, lat) {
+  const remembered = readPlaceCache(lng, lat);
   const token = String(import.meta.env.VITE_MAPBOX_TOKEN || '').trim();
-  if (!token) return null;
-  const cached = readPlaceCache(lng, lat);
-  if (cached) return cached;
+  if (!token) return remembered;
+  if (remembered?.street || remembered?.streetChecked) return remembered;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=place,region&limit=5&access_token=${encodeURIComponent(token)}`;
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=address,place&limit=5&access_token=${encodeURIComponent(token)}`;
     const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
+    if (!response.ok) return remembered;
     const payload = await response.json();
-    let city = '';
-    let state = '';
-    for (const feature of payload?.features || []) {
-      const types = Array.isArray(feature?.place_type) ? feature.place_type : [];
-      if (!city && types.includes('place')) city = textPlace(feature.text);
-      if (!state && types.includes('region')) {
-        const short = String(feature?.properties?.short_code || '').replace(/^US-/i, '');
-        state = textPlace(short, feature.text);
-      }
-    }
-    if (!city && !state) return null;
-    const place = { city, state };
+    const place = placeFromMapbox(payload);
+    if (!place) return remembered;
     writePlaceCache(lng, lat, place);
     return place;
   } catch {
-    return null;
+    return remembered;
   } finally {
     clearTimeout(timer);
   }
@@ -1127,21 +1424,27 @@ async function reverseGeocodePlace(lng, lat) {
 
 async function fillCoursePlaces(courses) {
   await Promise.all((courses || []).map(async (course) => {
-    const place = coursePlace(course);
-    if (place.city) course.city = place.city;
-    if (place.state && !course.state) course.state = place.state;
-    if (course.city || !Array.isArray(course.coordinates)) return;
+    if (!course || typeof course !== 'object') return;
     try {
-      const [lng, lat] = course.coordinates;
-      const resolved = await reverseGeocodePlace(lng, lat);
-      if (!resolved) return;
-      if (!course.city && resolved.city) course.city = resolved.city;
-      if (!course.state && resolved.state) course.state = resolved.state;
+      writeAddress(course, coursePlace(course));
+      if (textPlace(course.street, course.streetAddress)) return;
+      const pair = courseLngLat(course);
+      if (!pair) return;
+      const resolved = await reverseGeocodePlace(pair[0], pair[1]);
+      if (resolved) writeAddress(course, resolved);
     } catch {
       // Leave this course blank. Other results still render.
     }
   }));
   return courses;
+}
+
+export async function attachCourseAddresses(courses) {
+  try {
+    return await fillCoursePlaces(courses);
+  } catch {
+    return courses;
+  }
 }
 
 function combinedCourseTitle(clubName, courseName) {
@@ -1228,6 +1531,10 @@ function flattenGolfIntelRows(rows) {
           city: sub.city || row.city || '',
           state: sub.state || row.state || '',
           country: sub.country || row.country || '',
+          street: sub.street || sub.streetAddress || row.street || row.streetAddress || '',
+          streetAddress: sub.streetAddress || sub.street || row.streetAddress || row.street || '',
+          postalCode: sub.postalCode || sub.postal || sub.zip || sub.postal_code || row.postalCode || row.postal || row.zip || row.postal_code || '',
+          fullAddress: sub.fullAddress || row.fullAddress || '',
           tees: sub.tees,
           holes: sub.holes,
           par: sub.par ?? sub.totalPar ?? null,
@@ -1296,6 +1603,17 @@ function catalogCourse(row) {
     slope: finite(row?.slope) ?? undefined,
     city: place.city,
     state: place.state,
+    street: place.street || undefined,
+    streetAddress: place.street || undefined,
+    postalCode: place.postal || undefined,
+    fullAddress: formatCourseAddress({
+      city: place.city,
+      state: place.state,
+      street: place.street,
+      streetAddress: place.street,
+      postalCode: place.postal,
+      fullAddress: row.fullAddress,
+    }) || undefined,
     country: row.country || '',
     lat: lat ?? undefined,
     lon: lon ?? undefined,
@@ -1324,7 +1642,8 @@ export async function searchGolfCourses(query, { signal, userLat, userLon } = {}
     return dedupeSearchHits(await fillCoursePlaces(rows.map(catalogCourse).filter(Boolean)));
   } catch (error) {
     if (signal?.aborted || error?.name === 'AbortError') throw error;
-    return searchCoursesByName(trimmed, { signal });
+    const fallback = await searchCoursesByName(trimmed, { signal });
+    return dedupeSearchHits(await fillCoursePlaces(Array.isArray(fallback) ? fallback : []));
   }
 }
 
@@ -1362,8 +1681,8 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
       publicId: target.publicId,
       golf_intel_id: target.golf_intel_id,
       course_id: target.course_id,
-      layoutName: course?.layoutName || course?.name || '',
-      courseName: course?.name || '',
+      layoutName: course?.layoutName || course?.courseName || course?.name || '',
+      courseName: course?.courseName || course?.name || '',
       lat: target.lat ?? undefined,
       lon: target.lon ?? undefined,
       forceRefresh: Boolean(forceRefresh),
@@ -1383,12 +1702,15 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
       isSynthetic: false,
     };
   }
+  normalized = seedScorecard(normalized, course);
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
   let fetchedOsm = false;
-  if (!courseHasRealRings(normalized) && target.coordinates && online) {
+  if (target.coordinates && online && (holesLackGps(normalized) || !courseHasRealRings(normalized))) {
     try {
       const elements = await fetchOverpassElements(target.coordinates, signal);
-      normalized = normalizeHydrated(mergeOverpass(normalized, elements, target.coordinates));
+      normalized = normalizeHydrated(mergeOverpass(normalized, elements, target.coordinates, course));
+      const osmPlace = addressFromOsmElements(elements);
+      if (osmPlace) writeAddress(normalized, osmPlace);
       fetchedOsm = true;
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
@@ -1398,12 +1720,22 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
     try {
       const elements = await fetchOverpassElements(target.coordinates, signal);
       normalized = { ...normalized, ...collectLandscape(elements, target.coordinates) };
+      const osmPlace = addressFromOsmElements(elements);
+      if (osmPlace) writeAddress(normalized, osmPlace);
       fetchedOsm = true;
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
     }
   } else if (!fetchedOsm && savedLandscape) {
     normalized = { ...normalized, ...savedLandscape };
+  }
+  normalized = annotateGreenYardages(normalized);
+  if (online) {
+    try {
+      normalized = await attachElevationDeltas(normalized, signal);
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+    }
   }
   if (fetchedOsm) {
     rememberLandscape(anchored, {
@@ -1418,15 +1750,21 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
     ...normalized,
     isSynthetic: normalized?.isSynthetic === true,
   };
-  if (view.isSynthetic) return withCenters(view, view);
-  const stored = await rememberHydratedGeometry({
-    ...anchored,
-    city: view.city || anchored.city,
-    state: view.state || anchored.state,
-    lat: view.lat ?? anchored.lat,
-    lon: view.lon ?? anchored.lon,
-  }, view);
-  return withCenters(stored, view);
+  const finished = view.isSynthetic
+    ? withCenters(view, view)
+    : withCenters(await rememberHydratedGeometry({
+      ...anchored,
+      city: view.city || anchored.city,
+      state: view.state || anchored.state,
+      lat: view.lat ?? anchored.lat,
+      lon: view.lon ?? anchored.lon,
+    }, view), view);
+  try {
+    await fillCoursePlaces([finished]);
+  } catch {
+    // Street stays blank. City and state still show.
+  }
+  return finished;
 }
 
 export function hydrateCourse(courseOrId, options) {

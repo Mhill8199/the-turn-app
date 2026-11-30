@@ -91,6 +91,25 @@ function knownScore(value) {
   return Number.isFinite(number) && number > 0 ? number : null;
 }
 
+function reportedNumber(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function pairCoord(pair, index) {
+  if (!Array.isArray(pair) || pair.length < 2) return null;
+  return reportedNumber(pair[index]);
+}
+
+function activeRoundTitle(course) {
+  const club = String(course?.clubName || course?.facilityName || '').trim();
+  const layout = String(course?.courseName || '').trim();
+  if (club && layout && club.toLowerCase() !== layout.toLowerCase()) return `${club} — ${layout}`;
+  if (club || layout) return club || layout;
+  return String(course?.name || '').trim();
+}
+
 function TeeBoxSelector({ tees, teeId, onChange }) {
   if (!tees?.length) {
     return (
@@ -820,9 +839,12 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           waterCarry: null,
           greenSlope: card?.greenSlope || '',
           note: '',
-          elevationDeltaFt: Number.isFinite(Number(geo?.elevationDeltaFt)) ? Number(geo.elevationDeltaFt) : null,
-          lat: geo?.tee?.lat,
-          lon: geo?.tee?.lon,
+          elevationDeltaFt: reportedNumber(geo?.elevationDeltaFt),
+          frontYards: reportedNumber(geo?.frontYards),
+          centerYards: reportedNumber(geo?.centerYards),
+          backYards: reportedNumber(geo?.backYards),
+          lat: reportedNumber(geo?.tee?.lat) ?? pairCoord(geo?.teeCenter, 1),
+          lon: reportedNumber(geo?.tee?.lon ?? geo?.tee?.lng) ?? pairCoord(geo?.teeCenter, 0),
         };
       }
       const handicap = card?.handicap ?? card?.hcp ?? card?.strokeIndex ?? geo?.handicap;
@@ -834,11 +856,12 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         yards: card?.yards || geo?.yards || base.yards,
         bearingDeg: card?.bearingDeg || geo?.bearingDeg || base.bearingDeg,
         handicap: Number.isFinite(Number(handicap)) && Number(handicap) > 0 ? Number(handicap) : undefined,
-        elevationDeltaFt: Number.isFinite(Number(geo?.elevationDeltaFt))
-          ? Number(geo.elevationDeltaFt)
-          : (Number.isFinite(Number(card?.elevationDeltaFt)) ? Number(card.elevationDeltaFt) : undefined),
-        lat: geo?.tee?.lat,
-        lon: geo?.tee?.lon,
+        elevationDeltaFt: reportedNumber(geo?.elevationDeltaFt) ?? reportedNumber(card?.elevationDeltaFt),
+        frontYards: reportedNumber(geo?.frontYards),
+        centerYards: reportedNumber(geo?.centerYards),
+        backYards: reportedNumber(geo?.backYards),
+        lat: reportedNumber(geo?.tee?.lat) ?? pairCoord(geo?.teeCenter, 1),
+        lon: reportedNumber(geo?.tee?.lon ?? geo?.tee?.lng) ?? pairCoord(geo?.teeCenter, 0),
       };
     });
   }, [activeCourse, courseGeometry, selectedTee, golfIntelCourse]);
@@ -1141,8 +1164,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
 
   const dewSpread = weather.tempF - weather.dewPointF;
   const estStimp = dewSpread <= 4 ? '9.2 (Morning Dew)' : dewSpread <= 10 ? '10.5 (Medium-Fast)' : '11.8 (Dry & Slick)';
-  const frontYards = knownScore(activeHole.yards) == null ? null : Math.max(40, activeHole.yards - 12);
-  const backYards = knownScore(activeHole.yards) == null ? null : activeHole.yards + 14;
+  const frontYards = reportedNumber(activeHole.frontYards);
+  const backYards = reportedNumber(activeHole.backYards);
 
   // Hole Stat & Score State (Total Strokes, Fairway Hit, GIR, Putts, Tracked Drive)
   const courseScores = scores[activeCourse.id] || {};
@@ -1483,7 +1506,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       ? Number(rawEntry.putts)
       : 0;
     const swingCount = (shotLog[shotKey] || []).length;
-    const livePin = Number.isFinite(Number(liveYards?.pinYards)) ? Number(liveYards.pinYards) : null;
+    const livePin = reportedNumber(liveYards?.pinYards);
     const captureFinishedRound = () => {
       if (finishDraftRef.current?.id && finishDraftRef.current.courseId === (activeCourse.id || '')) {
         return finishDraftRef.current;
@@ -1539,7 +1562,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     return (
       <>
       <ActiveRoundFocus
-        courseName={activeCourse?.name || ''}
+        courseName={activeRoundTitle(activeCourse)}
         holeNumber={activeHole.number}
         holeCount={layoutHoles.length === 9 ? 9 : 18}
         onRefreshCourse={refreshCourseData}
@@ -1591,13 +1614,13 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           if (onRoundFinished) onRoundFinished(summary);
           else setIsRoundActive(false);
         }}
-        centerYards={Number.isFinite(Number(liveYards?.centerYards)) ? Number(liveYards.centerYards) : activeHole.yards}
-        frontYards={Number.isFinite(Number(liveYards?.frontYards)) ? Number(liveYards.frontYards) : frontYards}
-        backYards={Number.isFinite(Number(liveYards?.backYards)) ? Number(liveYards.backYards) : backYards}
+        centerYards={reportedNumber(liveYards?.centerYards) ?? reportedNumber(activeHole.centerYards) ?? reportedNumber(activeHole.yards)}
+        frontYards={reportedNumber(liveYards?.frontYards) ?? frontYards}
+        backYards={reportedNumber(liveYards?.backYards) ?? backYards}
         pinYards={livePin}
         windSpeedMph={weather?.windSpeedMph}
         windDirDeg={weather?.windDirDeg}
-        holeBearingDeg={Number.isFinite(Number(liveYards?.bearingDeg)) ? Number(liveYards.bearingDeg) : activeHole.bearingDeg}
+        holeBearingDeg={reportedNumber(liveYards?.bearingDeg) ?? reportedNumber(activeHole.bearingDeg) ?? 0}
         clubs={clubs}
         suggestion={activeHole.note || aimAdvice}
         crewLabel={roundPartners}
@@ -1609,7 +1632,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         }}
         onMarkShot={() => roundActionsRef.current?.markShot?.()}
         onSetPin={() => roundActionsRef.current?.setPin?.()}
-        elevationDeltaFt={activeHole.elevationDeltaFt}
+        elevationDeltaFt={reportedNumber(activeHole.elevationDeltaFt)}
         onOpenPaywall={onOpenPaywall}
         onViewChange={(next) => {
           if (next === 'green' && !proAccess) {

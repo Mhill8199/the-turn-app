@@ -1,5 +1,5 @@
 import { Flag, Map, Minus, Mountain, Plus, Volume2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatDistance, formatSpeed, useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
 import { resolveTtsLocale, speakCaddieCallout } from '../utils/wearableAndAudioCaddie';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -43,6 +43,12 @@ function windArrow(kind) {
   if (kind === 'cross-left') return '←';
   if (kind === 'cross-right') return '→';
   return '·';
+}
+
+function finiteOrBlank(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
 function compactYards(yards, unit) {
@@ -96,17 +102,19 @@ export default function ActiveRoundFocus({
   const proAccess = hasProAccess(profile);
   const { distanceUnit, formatDistance: formatUnitDistance, speedUnit, toggleDistanceUnit } = useUnits();
   const { lang, t } = useLanguage();
+  const headerRef = useRef(null);
+  const [stackTop, setStackTop] = useState(0);
   const [greenOpen, setGreenOpen] = useState(false);
   const [strategyOpen, setStrategyOpen] = useState(false);
   const count = holeCount === 9 ? 9 : 18;
   const holes = Array.from({ length: count }, (_, index) => index + 1);
-  const rawPin = Number.isFinite(Number(pinYards)) ? Number(pinYards) : null;
-  const rawCenter = Number.isFinite(Number(centerYards)) ? Number(centerYards) : (rawPin ?? 0);
-  const front = Number.isFinite(Number(frontYards)) ? Number(frontYards) : null;
-  const back = Number.isFinite(Number(backYards)) ? Number(backYards) : null;
+  const rawPin = finiteOrBlank(pinYards);
+  const rawCenter = finiteOrBlank(centerYards);
+  const front = finiteOrBlank(frontYards);
+  const back = finiteOrBlank(backYards);
   const primary = rawPin != null ? rawPin : rawCenter;
   const { windMph, deltaYards, kind } = relativeWind(windSpeedMph, windDirDeg, holeBearingDeg);
-  const playsLikeYards = Math.max(0, Math.round(primary + deltaYards));
+  const playsLikeYards = primary == null ? null : Math.max(0, Math.round(primary + deltaYards));
   const matched = closestClub(clubs, playsLikeYards);
   const clubName = matched?.club_type || matched?.name || fallbackClubName || '—';
   const clubCarry = matched ? Number(matched.carry_yards) : Number(fallbackCarryYards);
@@ -120,6 +128,19 @@ export default function ActiveRoundFocus({
   const hasElevation = Number.isFinite(elevation);
   const shotCount = Math.max(0, Number(shots) || 0);
   const puttCount = Math.max(0, Number(putts) || 0);
+
+  useLayoutEffect(() => {
+    const node = headerRef.current;
+    if (!node) return undefined;
+    const measure = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      setStackTop((prev) => (prev === height ? prev : height));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [courseName, refreshingCourse, holeNumber, headerExtra, par, holeYards]);
 
   useEffect(() => {
     setGreenOpen(false);
@@ -179,54 +200,56 @@ export default function ActiveRoundFocus({
     <div className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden bg-[#0B0D0C] text-white">
       <div className="absolute inset-0 z-30 h-full w-full">{children}</div>
 
-      <header className="pointer-events-auto absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0B0D0C]/90 px-2 pb-1.5 pt-[max(0.35rem,env(safe-area-inset-top))] backdrop-blur-md">
-        {onExitHome ? (
-          <button
-            type="button"
-            onClick={onExitHome}
-            className="mb-1 min-h-[44px] w-full rounded-2xl border border-white/15 text-sm font-semibold text-white active:scale-[0.98]"
-          >
-            {t('backToPlayer')}
-          </button>
-        ) : null}
-        <div className="flex items-center gap-1.5">
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-            {holes.map((number) => {
-              const active = number === holeNumber;
-              return (
-                <button
-                  key={number}
-                  type="button"
-                  onClick={() => onSelectHole?.(number)}
-                  aria-pressed={active}
-                  className={`min-h-[44px] min-w-[44px] shrink-0 rounded-full text-sm font-semibold tabular-nums active:scale-[0.98] ${
-                    active ? 'bg-white text-[#10B981]' : 'bg-white/10 text-white'
-                  }`}
-                >
-                  {number}
-                </button>
-              );
-            })}
+      <header ref={headerRef} className="pointer-events-auto absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0B0D0C]/90 px-2 pb-1.5 pt-[max(0.35rem,env(safe-area-inset-top))] backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2">
+          {onExitHome ? (
+            <button
+              type="button"
+              onClick={onExitHome}
+              className="min-h-[44px] rounded-2xl border border-white/15 px-3 text-sm font-semibold text-white active:scale-[0.98]"
+            >
+              {t('backToPlayer')}
+            </button>
+          ) : <span />}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenScorecard}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white px-2 text-sm font-bold tabular-nums text-[#10B981] active:scale-[0.98]"
+              aria-label={`Open live scorecard, ${scoreLabel}`}
+            >
+              {scoreLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const draft = onCaptureFinishedRound?.() || null;
+                const saved = draft ? persistPostRound(draft, user?.id) : null;
+                onEndRound?.(saved);
+              }}
+              className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-white active:scale-[0.98]"
+            >
+              End
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onOpenScorecard}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white px-2 text-sm font-bold tabular-nums text-[#10B981] active:scale-[0.98]"
-            aria-label={`Open live scorecard, ${scoreLabel}`}
-          >
-            {scoreLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const draft = onCaptureFinishedRound?.() || null;
-              const saved = draft ? persistPostRound(draft, user?.id) : null;
-              onEndRound?.(saved);
-            }}
-            className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-white active:scale-[0.98]"
-          >
-            End
-          </button>
+        </div>
+        <div className="mt-1 flex w-full gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {holes.map((number) => {
+            const active = number === holeNumber;
+            return (
+              <button
+                key={number}
+                type="button"
+                onClick={() => onSelectHole?.(number)}
+                aria-pressed={active}
+                className={`min-h-[44px] min-w-[44px] shrink-0 rounded-full text-sm font-semibold tabular-nums active:scale-[0.98] ${
+                  active ? 'bg-white text-[#10B981]' : 'bg-white/10 text-white'
+                }`}
+              >
+                {number}
+              </button>
+            );
+          })}
         </div>
         <div className="pt-1 text-center text-[11px] font-semibold tracking-wide text-white/90">
           {courseName ? <div className="truncate">{courseName}</div> : null}
@@ -245,7 +268,10 @@ export default function ActiveRoundFocus({
         ) : null}
       </header>
 
-      <div className="pointer-events-none absolute bottom-24 right-2 top-28 z-50 flex w-[4.75rem] flex-col gap-1.5 overflow-y-auto">
+      <div
+        className="pointer-events-none absolute bottom-24 right-2 z-50 flex w-[4.75rem] flex-col gap-1.5 overflow-y-auto"
+        style={{ top: Math.max(stackTop + 8, 8) }}
+      >
         <button
           type="button"
           onClick={onSetPin}
@@ -256,10 +282,10 @@ export default function ActiveRoundFocus({
         </button>
         <div className="pointer-events-none rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1.5 text-center backdrop-blur-md">
           <div className="text-[9px] font-semibold uppercase tracking-wider text-[#10B981]">{rawPin != null ? 'Pin' : 'Center'}</div>
-          <div className="tabular-nums text-xl font-bold leading-none">{formatUnitDistance(primary)}</div>
+          <div className="tabular-nums text-xl font-bold leading-none">{primary == null ? '' : formatUnitDistance(primary)}</div>
           <div className="mt-1 text-[9px] leading-tight text-white/70">
-            <div>F <span className="tabular-nums">{front == null ? '—' : formatUnitDistance(front)}</span></div>
-            <div>B <span className="tabular-nums">{back == null ? '—' : formatUnitDistance(back)}</span></div>
+            <div>F <span className="tabular-nums">{front == null ? '' : formatUnitDistance(front)}</span></div>
+            <div>B <span className="tabular-nums">{back == null ? '' : formatUnitDistance(back)}</span></div>
           </div>
         </div>
         <div className="pointer-events-none min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C]/80 px-1.5 py-1.5 text-center backdrop-blur-md">
@@ -278,7 +304,7 @@ export default function ActiveRoundFocus({
               {elevation > 0 ? `+${Math.round(elevation)}` : Math.round(elevation)} ft
             </div>
           ) : (
-            <div className="text-[10px] text-white/40">Unavailable</div>
+            <div className="text-[10px] text-white/40" />
           )}
         </div>
         <button
@@ -328,7 +354,7 @@ export default function ActiveRoundFocus({
         <div className="pointer-events-auto absolute left-2 top-28 z-50 w-48 rounded-2xl border border-[#D4AF37]/40 bg-[#0B0D0C]/90 p-3 backdrop-blur-md">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">Caddie</div>
           <div className="text-base font-bold">{clubName}</div>
-          <div className="tabular-nums text-sm text-[#10B981]">{formatUnitDistance(playsLikeYards)} plays like</div>
+          <div className="tabular-nums text-sm text-[#10B981]">{playsLikeYards == null ? '' : formatUnitDistance(playsLikeYards)} plays like</div>
           {Number.isFinite(clubCarry) ? (
             <div className="text-[11px] text-white/60">
               Stock <span className="tabular-nums">{formatDistance(clubCarry, distanceUnit)}</span>
