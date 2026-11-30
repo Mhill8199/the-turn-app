@@ -94,9 +94,15 @@ export default function UpcomingRoundCard() {
             <p className="text-sm font-semibold">{round.courseName}</p>
             <p className="text-sm tabular-nums text-white/70">{round.teeDate} · {round.teeTime}</p>
             <p className="text-sm tabular-nums text-white/80">
-              {forecastReady ? `${forecast.tempF}°F · ${forecast.windMph} mph wind` : 'Forecast unavailable'}
-              {' · '}{modeLabel(round.mode)}
+              {forecastReady
+                ? `${forecast.tempF}°F · ${forecast.windMph} mph wind · ${modeLabel(round.mode)}`
+                : `Forecast unavailable · ${modeLabel(round.mode)}`}
             </p>
+            {forecastReady ? null : (
+              <p className="text-xs text-white/60">
+                Layering defaulted to {modeLabel(round.mode)} because the forecast was unavailable.
+              </p>
+            )}
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-white/50">Recommended Fit</h3>
@@ -134,7 +140,7 @@ export default function UpcomingRoundCard() {
               disabled={busy}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-semibold active:scale-[0.98] disabled:opacity-60"
             >
-              <RefreshCw size={16} /> Shuffle Fit
+              <RefreshCw size={16} /> Shuffle
             </button>
           </div>
         </>

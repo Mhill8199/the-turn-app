@@ -419,7 +419,338 @@ function emptyShapeBucket() {
   return { tee: [], fairway: [], bunker: [], green: [], line: null };
 }
 
+function sameCoord(a, b) {
+  return Boolean(a && b) && Math.abs(a[0] - b[0]) < 0.00003 && Math.abs(a[1] - b[1]) < 0.00003;
+}
+
+function isClosedRing(ring) {
+  return Array.isArray(ring) && ring.length >= 4 && sameCoord(ring[0], ring[ring.length - 1]);
+}
+
+function metersBetween(a, b) {
+  if (!a || !b) return Infinity;
+  const lat = ((a[1] + b[1]) * Math.PI) / 360;
+  const x = (a[0] - b[0]) * Math.cos(lat) * 111320;
+  const y = (a[1] - b[1]) * 110540;
+  return Math.hypot(x, y);
+}
+
+function pointInRing(point, ring) {
+  if (!point || !Array.isArray(ring) || ring.length < 4) return false;
+  const x = point[0];
+  const y = point[1];
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const crosses = (yi > y) !== (yj > y);
+    if (crosses && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInRings(point, rings) {
+  return (rings || []).some((ring) => pointInRing(point, ring));
+}
+
+function ringArea(ring) {
+  let sum = 0;
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    sum += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+  }
+  return Math.abs(sum / 2);
+}
+
+function metersToSegment(point, a, b) {
+  const lat = ((a[1] + b[1]) * Math.PI) / 360;
+  const ax = a[0] * Math.cos(lat) * 111320;
+  const ay = a[1] * 110540;
+  const bx = b[0] * Math.cos(lat) * 111320;
+  const by = b[1] * 110540;
+  const px = point[0] * Math.cos(lat) * 111320;
+  const py = point[1] * 110540;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+function segmentsCross(a, b, c, d) {
+  const rx = b[0] - a[0];
+  const ry = b[1] - a[1];
+  const sx = d[0] - c[0];
+  const sy = d[1] - c[1];
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-14) return null;
+  const qpx = c[0] - a[0];
+  const qpy = c[1] - a[1];
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+  if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
+  return [a[0] + t * rx, a[1] + t * ry];
+}
+
+function ringsTouch(a, b) {
+  if (!a?.length || !b?.length) return false;
+  if (a.some((point) => pointInRing(point, b))) return true;
+  if (b.some((point) => pointInRing(point, a))) return true;
+  for (let i = 0; i < a.length - 1; i += 1) {
+    for (let j = 0; j < b.length - 1; j += 1) {
+      if (segmentsCross(a[i], a[i + 1], b[j], b[j + 1])) return true;
+    }
+  }
+  return false;
+}
+
+function ringNear(ring, boundary, meters) {
+  for (const point of ring) {
+    for (let i = 0; i < boundary.length - 1; i += 1) {
+      if (metersToSegment(point, boundary[i], boundary[i + 1]) <= meters) return true;
+    }
+  }
+  return false;
+}
+
+function chainLines(parts) {
+  const pool = (parts || []).filter((line) => line.length >= 2).map((line) => line.slice());
+  const rings = [];
+  while (pool.length) {
+    let current = pool.pop();
+    let guard = 0;
+    while (guard < 48 && !isClosedRing(current)) {
+      guard += 1;
+      const end = current[current.length - 1];
+      const index = pool.findIndex((line) => sameCoord(line[0], end) || sameCoord(line[line.length - 1], end));
+      if (index < 0) break;
+      const next = pool.splice(index, 1)[0];
+      if (sameCoord(next[0], end)) current = current.concat(next.slice(1));
+      else current = current.concat(next.slice(0, -1).reverse());
+    }
+    if (isClosedRing(current)) rings.push(closePairRing(current));
+  }
+  return rings;
+}
+
+function elementPolygons(element) {
+  const parts = osmElementRings(element);
+  if (element?.type === 'relation') {
+    const chained = chainLines(parts);
+    if (chained.length) return chained;
+  }
+  return parts.filter(isClosedRing).map(closePairRing);
+}
+
+function chooseBoundary(rings, center) {
+  const unique = (rings || []).filter((ring) => ring.length >= 4);
+  if (!unique.length) return null;
+  let pool = unique;
+  if (center) {
+    const containing = unique.filter((ring) => pointInRing(center, ring));
+    if (containing.length) pool = containing.sort((a, b) => ringArea(a) - ringArea(b)).slice(0, 1);
+    else {
+      pool = [...unique].sort((a, b) => metersBetween(centroidOfRing(a), center) - metersBetween(centroidOfRing(b), center)).slice(0, 1);
+    }
+  }
+  return geometryFromRings(pool);
+}
+
+function bboxDiagonal(ring) {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const point of ring) {
+    west = Math.min(west, point[0]);
+    east = Math.max(east, point[0]);
+    south = Math.min(south, point[1]);
+    north = Math.max(north, point[1]);
+  }
+  return metersBetween([west, south], [east, north]);
+}
+
+function filterAreaPolygons(rings, boundaryRings, center, nearMeters, maxSpan) {
+  const boundaryArea = (boundaryRings || []).reduce((sum, ring) => sum + ringArea(ring), 0);
+  return (rings || []).filter((ring) => {
+    if (!ring || ring.length < 4) return false;
+    if (boundaryRings?.length) {
+      const touches = boundaryRings.some((boundary) => ringsTouch(ring, boundary) || ringNear(ring, boundary, nearMeters));
+      if (!touches) return false;
+      if (boundaryArea > 0 && ringArea(ring) > boundaryArea * 3) return false;
+      return true;
+    }
+    const centerPoint = centroidOfRing(ring);
+    if (!center || !centerPoint) return false;
+    return metersBetween(centerPoint, center) <= maxSpan && bboxDiagonal(ring) <= maxSpan * 1.4;
+  });
+}
+
+function boundaryHits(a, b, rings) {
+  const hits = [];
+  for (const ring of rings || []) {
+    for (let i = 0; i < ring.length - 1; i += 1) {
+      const hit = segmentsCross(a, b, ring[i], ring[i + 1]);
+      if (hit) hits.push(hit);
+    }
+  }
+  hits.sort((p, q) => metersBetween(a, p) - metersBetween(a, q));
+  return hits;
+}
+
+function clipLine(line, rings) {
+  if (!Array.isArray(line) || line.length < 2) return [];
+  if (!rings?.length) return [line];
+  const pieces = [];
+  let run = [];
+  const pushRun = () => {
+    if (run.length >= 2) pieces.push(run);
+    run = [];
+  };
+  for (let i = 0; i < line.length - 1; i += 1) {
+    const a = line[i];
+    const b = line[i + 1];
+    const aIn = pointInRings(a, rings);
+    const bIn = pointInRings(b, rings);
+    const hits = boundaryHits(a, b, rings);
+    if (aIn && bIn) {
+      if (!run.length) run.push(a);
+      run.push(b);
+    } else if (aIn && !bIn) {
+      if (!run.length) run.push(a);
+      if (hits[0]) run.push(hits[0]);
+      pushRun();
+    } else if (!aIn && bIn) {
+      pushRun();
+      run = hits.length ? [hits[0], b] : [b];
+    } else if (hits.length >= 2) {
+      pushRun();
+      pieces.push([hits[0], hits[hits.length - 1]]);
+    }
+  }
+  pushRun();
+  return pieces;
+}
+
+function lineNearBoundary(line, rings, meters) {
+  if (!rings?.length) return true;
+  if (line.some((point) => pointInRings(point, rings))) return true;
+  return line.some((point) => rings.some((ring) => {
+    for (let i = 0; i < ring.length - 1; i += 1) {
+      if (metersToSegment(point, ring[i], ring[i + 1]) <= meters) return true;
+    }
+    return false;
+  }));
+}
+
+function lineKey(line) {
+  const round = (value) => Number(value).toFixed(5);
+  const text = (points) => points.map((point) => `${round(point[0])},${round(point[1])}`).join(';');
+  const forward = text(line);
+  const backward = text(line.slice().reverse());
+  return forward < backward ? forward : backward;
+}
+
+function linesToCollection(lines) {
+  const seen = new Set();
+  const features = [];
+  for (const line of lines || []) {
+    if (!Array.isArray(line) || line.length < 2) continue;
+    const key = lineKey(line);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'cartpath', isSynthetic: false },
+      geometry: { type: 'LineString', coordinates: line },
+    });
+  }
+  if (!features.length) return null;
+  return { type: 'FeatureCollection', features };
+}
+
+function collectLandscape(elements, coordinates) {
+  const center = Array.isArray(coordinates) ? coordinates : null;
+  const boundaryParts = [];
+  const roughParts = [];
+  const woodParts = [];
+  const cartLines = [];
+  const golfPathLines = [];
+  const genericLines = [];
+  for (const element of elements || []) {
+    if (element?.type !== 'way' && element?.type !== 'relation') continue;
+    const tags = element.tags || {};
+    if (tags.leisure === 'golf_course') boundaryParts.push(...elementPolygons(element));
+    if (tags.golf === 'rough') roughParts.push(...elementPolygons(element));
+    if (tags.natural === 'wood' || tags.landuse === 'forest') woodParts.push(...elementPolygons(element));
+    const lines = osmElementRings(element).filter((line) => line.length >= 2);
+    if (tags.golf === 'cartpath') cartLines.push(...lines);
+    else if (tags.highway === 'path' && tags.golf != null && String(tags.golf) !== '') golfPathLines.push(...lines);
+    else if (/^(path|track|service)$/.test(String(tags.highway || ''))) genericLines.push(...lines);
+  }
+  const courseBoundary = chooseBoundary(boundaryParts, center);
+  const boundaryRings = ringsAsLngLat(courseBoundary);
+  const rough = filterAreaPolygons(roughParts, boundaryRings, center, 40, 900);
+  const woods = filterAreaPolygons(woodParts, boundaryRings, center, 70, 700);
+  const paths = [];
+  for (const line of [...cartLines, ...golfPathLines]) {
+    if (lineNearBoundary(line, boundaryRings, 80)) paths.push(line);
+  }
+  if (boundaryRings.length) {
+    for (const line of genericLines) paths.push(...clipLine(line, boundaryRings));
+  }
+  return {
+    cartPaths: linesToCollection(paths),
+    courseBoundary,
+    roughPolygons: geometryFromRings(rough),
+    woodsPolygons: geometryFromRings(woods),
+  };
+}
+
+const LANDSCAPE_LS = 'the-turn-osm-landscape';
+
+function landscapeKey(target) {
+  const id = String(target?.id || target?.publicId || 'course');
+  const pair = target?.coordinates;
+  const where = Array.isArray(pair) ? `${Number(pair[0]).toFixed(3)},${Number(pair[1]).toFixed(3)}` : '';
+  return `${id}|${where}`;
+}
+
+function readLandscape(target) {
+  if (typeof localStorage === 'undefined' || !target) return null;
+  try {
+    const map = JSON.parse(localStorage.getItem(LANDSCAPE_LS) || '{}');
+    const row = map?.[landscapeKey(target)];
+    if (!row || row.isSynthetic === true) return null;
+    return pickLandscape(row, null);
+  } catch {
+    return null;
+  }
+}
+
+function rememberLandscape(target, landscape) {
+  if (!target || !landscape || landscape.isSynthetic === true) return;
+  if (typeof localStorage === 'undefined') return;
+  const row = {
+    ...pickLandscape(landscape, null),
+    isSynthetic: false,
+    fetchedAt: Date.now(),
+  };
+  try {
+    const map = JSON.parse(localStorage.getItem(LANDSCAPE_LS) || '{}');
+    const entries = Object.entries(map).filter(([, value]) => value?.isSynthetic !== true);
+    const next = Object.fromEntries(entries.slice(-11));
+    next[landscapeKey(target)] = row;
+    localStorage.setItem(LANDSCAPE_LS, JSON.stringify(next));
+  } catch {
+    // Real landscape still returns in memory. Synthetic corridors are never stored here.
+  }
+}
+
 function mergeOverpass(record, elements, coordinates) {
+  const landscape = collectLandscape(elements, coordinates);
   const buckets = new Map();
   for (const element of elements || []) {
     if (element?.type !== 'way' && element?.type !== 'relation') continue;
@@ -443,7 +774,7 @@ function mergeOverpass(record, elements, coordinates) {
     }
     buckets.set(number, bucket);
   }
-  if (!buckets.size) return record;
+  if (!buckets.size) return { ...(record || {}), ...landscape };
   const byNumber = new Map((record?.holes || []).map((hole) => [Number(hole.number), hole]));
   for (const number of buckets.keys()) {
     if (!byNumber.has(number)) {
@@ -472,6 +803,7 @@ function mergeOverpass(record, elements, coordinates) {
     lat: tee ? tee[1] : (record?.lat ?? coordinates?.[1] ?? null),
     lon: tee ? tee[0] : (record?.lon ?? coordinates?.[0] ?? null),
     holes,
+    ...landscape,
   };
 }
 
@@ -545,10 +877,16 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
     coordinates: target.coordinates,
   };
   let normalized = null;
+  let savedLandscape = null;
   if (!forceRefresh) {
+    savedLandscape = readLandscape(anchored);
     const cached = await readStoredGeometry(anchored);
     if (cacheIsUsable(cached, false)) {
-      normalized = normalizeHydrated({ ...cached, holes: cached.holes.map(normalizeHole) });
+      normalized = normalizeHydrated({
+        ...cached,
+        ...(savedLandscape || {}),
+        holes: cached.holes.map(normalizeHole),
+      });
     }
   }
   if (!normalized && target.publicId) {
@@ -577,13 +915,36 @@ export async function hydrateGolfCourse(course, { signal, forceRefresh = false }
       isSynthetic: false,
     };
   }
-  if (!courseHasRealRings(normalized) && target.coordinates && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  let fetchedOsm = false;
+  if (!courseHasRealRings(normalized) && target.coordinates && online) {
     try {
       const elements = await fetchOverpassElements(target.coordinates, signal);
       normalized = normalizeHydrated(mergeOverpass(normalized, elements, target.coordinates));
+      fetchedOsm = true;
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
     }
+  }
+  if (!fetchedOsm && !savedLandscape && target.coordinates && online) {
+    try {
+      const elements = await fetchOverpassElements(target.coordinates, signal);
+      normalized = { ...normalized, ...collectLandscape(elements, target.coordinates) };
+      fetchedOsm = true;
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+    }
+  } else if (!fetchedOsm && savedLandscape) {
+    normalized = { ...normalized, ...savedLandscape };
+  }
+  if (fetchedOsm) {
+    rememberLandscape(anchored, {
+      cartPaths: normalized?.cartPaths,
+      courseBoundary: normalized?.courseBoundary,
+      roughPolygons: normalized?.roughPolygons,
+      woodsPolygons: normalized?.woodsPolygons,
+      isSynthetic: false,
+    });
   }
   const view = {
     ...normalized,

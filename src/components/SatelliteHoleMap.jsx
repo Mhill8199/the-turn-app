@@ -189,7 +189,16 @@ function supabaseConfigured() {
   return typeof url === 'string' && url.startsWith('http') && typeof key === 'string' && key.length > 0;
 }
 
+function carriesSyntheticGeometry(record) {
+  if (record?.isSynthetic === true) return true;
+  const lists = [record?.features, record?.geometry];
+  return lists.some((list) => Array.isArray(list) && list.some((feature) => (
+    feature?.isSynthetic === true || feature?.properties?.isSynthetic === true
+  )));
+}
+
 async function upsertRemoteGeometry(record) {
+  if (carriesSyntheticGeometry(record)) return;
   if (!supabaseConfigured() || !supabase) return;
   try {
     const row = {
@@ -235,6 +244,7 @@ async function persistHoleEnds(courseKey, courseName, holeNumber, tee, green) {
 }
 
 async function writeCourseCache(record) {
+  if (carriesSyntheticGeometry(record)) return;
   const db = await openCacheDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -581,7 +591,7 @@ function polygonsFor(features, kind) {
       if (coords.length < 4) continue;
       out.push({
         type: 'Feature',
-        properties: { id: feature.id, kind },
+        properties: { id: feature.id, kind, isSynthetic: feature.isSynthetic === true },
         geometry: { type: 'Polygon', coordinates: [coords] },
       });
     }
@@ -597,7 +607,7 @@ function linesFor(features, kind) {
       if (!Array.isArray(ring) || ring.length < 2) continue;
       out.push({
         type: 'Feature',
-        properties: { id: feature.id, kind, ref: feature.ref ?? null },
+        properties: { id: feature.id, kind, ref: feature.ref ?? null, isSynthetic: feature.isSynthetic === true },
         geometry: { type: 'LineString', coordinates: ring.map((point) => [point.lon, point.lat]) },
       });
     }
@@ -671,79 +681,78 @@ function setSourceData(map, id, data) {
  * Stable GeoJSON ids. A Year-2 Golf Intelligence or Golfbert feed only replaces
  * the FeatureCollections passed into these sources — not the layer stack or HUD.
  *
- * Sources: hole-fairways, hole-greens, hole-bunkers, hole-water, hole-centerlines, hole-approach, hole-shots, hole-dispersion
- * Layers:  hole-fairways-fill, hole-fairways-line,
- *          hole-greens-fill, hole-greens-line,
- *          hole-bunkers-fill, hole-bunkers-line,
- *          hole-water-fill, hole-water-line,
- *          hole-centerlines,
- *          hole-approach-carry, hole-approach-green,
- *          hole-shots-line,
- *          hole-dispersion-fill, hole-dispersion-line
+ * Bottom to top: hole-rough, hole-woods, hole-fairways, hole-paths casing then
+ * dash, hole-water, hole-bunkers, hole-greens, then centerlines, approach, and shots.
  * hole-fairways is created even when the hole has no fairway polygon.
  */
+function addGeoSource(map, id) {
+  if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: emptyFc() });
+}
+
+function addMapLayer(map, layer, beforeId) {
+  if (!layer?.id || map.getLayer(layer.id)) return;
+  if (beforeId && map.getLayer(beforeId)) map.addLayer(layer, beforeId);
+  else map.addLayer(layer);
+}
+
 function ensureOverlayLayers(map) {
-  if (!map?.getStyle?.() || map.getSource('hole-fairways')) return;
-  const areas = [
-    ['hole-fairways', '#10B981', 0.22, '#34D399', 1.5],
-    ['hole-water', '#0EA5E9', 0.4, '#38BDF8', 1.5],
-    ['hole-bunkers', '#FDE68A', 0.45, '#D4AF37', 1.5],
-    ['hole-greens', '#10B981', 0.42, '#FFFFFF', 2.5],
-  ];
-  for (const [id] of areas) {
-    map.addSource(id, { type: 'geojson', data: emptyFc() });
-  }
-  map.addSource('hole-centerlines', { type: 'geojson', data: emptyFc() });
-  map.addSource('hole-approach', { type: 'geojson', data: emptyFc() });
-  map.addSource('hole-shots', { type: 'geojson', data: emptyFc() });
-  for (const [id, fill, fillOpacity, line, lineWidth] of areas) {
-    map.addLayer({ id: `${id}-fill`, type: 'fill', source: id, paint: { 'fill-color': fill, 'fill-opacity': fillOpacity } });
-    map.addLayer({
-      id: `${id}-line`,
+  if (!map?.getStyle?.()) return;
+  [
+    'hole-rough',
+    'hole-woods',
+    'hole-fairways',
+    'hole-paths',
+    'hole-water',
+    'hole-bunkers',
+    'hole-greens',
+    'hole-centerlines',
+    'hole-approach',
+    'hole-shots',
+  ].forEach((id) => addGeoSource(map, id));
+  const lineLayout = { 'line-cap': 'round', 'line-join': 'round' };
+  const layers = [
+    { id: 'hole-rough-fill', type: 'fill', source: 'hole-rough', paint: { 'fill-color': '#14261C', 'fill-opacity': 0.35 } },
+    { id: 'hole-woods-fill', type: 'fill', source: 'hole-woods', paint: { 'fill-color': '#0A150F', 'fill-opacity': 0.5 } },
+    { id: 'hole-woods-line', type: 'line', source: 'hole-woods', layout: lineLayout, paint: { 'line-color': '#1F3A2B', 'line-width': 1 } },
+    { id: 'hole-fairways-fill', type: 'fill', source: 'hole-fairways', paint: { 'fill-color': '#10B981', 'fill-opacity': 0.24 } },
+    { id: 'hole-fairways-line', type: 'line', source: 'hole-fairways', layout: lineLayout, paint: { 'line-color': '#34D399', 'line-width': 1.5 } },
+    { id: 'hole-paths-casing', type: 'line', source: 'hole-paths', layout: lineLayout, paint: { 'line-color': '#0B0D0C', 'line-width': 4 } },
+    {
+      id: 'hole-paths',
       type: 'line',
-      source: id,
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': line, 'line-width': lineWidth },
-    });
-    if (id === 'hole-greens') {
-      map.addLayer({
-        id: 'hole-greens-line-inner',
-        type: 'line',
-        source: id,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#6EE7B7', 'line-width': 1.25 },
-      });
-    }
-  }
-  map.addLayer({
-    id: 'hole-centerlines',
-    type: 'line',
-    source: 'hole-centerlines',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#F8FAFC', 'line-width': 2.25 },
-  });
-  map.addLayer({
-    id: 'hole-approach-carry',
-    type: 'line',
-    source: 'hole-approach',
-    filter: ['==', ['get', 'leg'], 'carry'],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#FFFFFF', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
-  });
-  map.addLayer({
-    id: 'hole-approach-green',
-    type: 'line',
-    source: 'hole-approach',
-    filter: ['==', ['get', 'leg'], 'green'],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#10B981', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
-  });
-  map.addLayer({
-    id: 'hole-shots-line',
-    type: 'line',
-    source: 'hole-shots',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#D4AF37', 'line-width': 2.5 },
+      source: 'hole-paths',
+      layout: lineLayout,
+      paint: { 'line-color': '#CBD5E1', 'line-width': 2.5, 'line-opacity': 0.75, 'line-dasharray': [2, 1.5] },
+    },
+    { id: 'hole-water-fill', type: 'fill', source: 'hole-water', paint: { 'fill-color': '#0EA5E9', 'fill-opacity': 0.4 } },
+    { id: 'hole-water-line', type: 'line', source: 'hole-water', layout: lineLayout, paint: { 'line-color': '#38BDF8', 'line-width': 1.5 } },
+    { id: 'hole-bunkers-fill', type: 'fill', source: 'hole-bunkers', paint: { 'fill-color': '#FDE68A', 'fill-opacity': 0.45 } },
+    { id: 'hole-bunkers-line', type: 'line', source: 'hole-bunkers', layout: lineLayout, paint: { 'line-color': '#D4AF37', 'line-width': 1.5 } },
+    { id: 'hole-greens-fill', type: 'fill', source: 'hole-greens', paint: { 'fill-color': '#10B981', 'fill-opacity': 0.42 } },
+    { id: 'hole-greens-line', type: 'line', source: 'hole-greens', layout: lineLayout, paint: { 'line-color': '#FFFFFF', 'line-width': 2.5 } },
+    { id: 'hole-greens-line-inner', type: 'line', source: 'hole-greens', layout: lineLayout, paint: { 'line-color': '#6EE7B7', 'line-width': 1.25 } },
+    { id: 'hole-centerlines', type: 'line', source: 'hole-centerlines', layout: lineLayout, paint: { 'line-color': '#F8FAFC', 'line-width': 2.25 } },
+    {
+      id: 'hole-approach-carry',
+      type: 'line',
+      source: 'hole-approach',
+      filter: ['==', ['get', 'leg'], 'carry'],
+      layout: lineLayout,
+      paint: { 'line-color': '#FFFFFF', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
+    },
+    {
+      id: 'hole-approach-green',
+      type: 'line',
+      source: 'hole-approach',
+      filter: ['==', ['get', 'leg'], 'green'],
+      layout: lineLayout,
+      paint: { 'line-color': '#10B981', 'line-width': 2, 'line-dasharray': [1.6, 1.2] },
+    },
+    { id: 'hole-shots-line', type: 'line', source: 'hole-shots', layout: lineLayout, paint: { 'line-color': '#D4AF37', 'line-width': 2.5 } },
+  ];
+  layers.forEach((layer, index) => {
+    const beforeId = layers.slice(index + 1).find((next) => map.getLayer(next.id))?.id;
+    addMapLayer(map, layer, beforeId);
   });
 }
 
@@ -766,8 +775,19 @@ function ensureDispersionLayer(map) {
 
 function syncTourPaint(map) {
   const paint = [
+    ['hole-rough-fill', 'fill-color', '#14261C'],
+    ['hole-rough-fill', 'fill-opacity', 0.35],
+    ['hole-woods-fill', 'fill-color', '#0A150F'],
+    ['hole-woods-fill', 'fill-opacity', 0.5],
+    ['hole-woods-line', 'line-color', '#1F3A2B'],
+    ['hole-woods-line', 'line-width', 1],
     ['hole-fairways-fill', 'fill-color', '#10B981'],
-    ['hole-fairways-fill', 'fill-opacity', 0.22],
+    ['hole-fairways-fill', 'fill-opacity', 0.24],
+    ['hole-paths-casing', 'line-color', '#0B0D0C'],
+    ['hole-paths-casing', 'line-width', 4],
+    ['hole-paths', 'line-color', '#CBD5E1'],
+    ['hole-paths', 'line-width', 2.5],
+    ['hole-paths', 'line-opacity', 0.75],
     ['hole-fairways-line', 'line-color', '#34D399'],
     ['hole-fairways-line', 'line-width', 1.5],
     ['hole-water-fill', 'fill-color', '#0EA5E9'],
@@ -788,6 +808,16 @@ function syncTourPaint(map) {
     if (!map.getLayer(layer)) continue;
     try { map.setPaintProperty(layer, prop, value); } catch { /* layer may still be mounting */ }
   }
+}
+
+let mapBackdropStyle = false;
+function ensureMapBackdrop() {
+  if (mapBackdropStyle || typeof document === 'undefined') return;
+  mapBackdropStyle = true;
+  const style = document.createElement('style');
+  style.id = 'turn-map-backdrop';
+  style.textContent = '.mapboxgl-map,.mapboxgl-canvas,.mapboxgl-canvas-container{background-color:#0E1A14;}';
+  document.head.appendChild(style);
 }
 
 let gpsPulseStyle = false;
@@ -983,6 +1013,84 @@ function ovalRing(center, bearingDeg, alongYards, acrossYards) {
   return ring;
 }
 
+const CORRIDOR_WIDTH_YARDS = 120;
+
+function meanBearing(a, b) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const x = Math.cos(toRad(a)) + Math.cos(toRad(b));
+  const y = Math.sin(toRad(a)) + Math.sin(toRad(b));
+  if (Math.abs(x) < 1e-8 && Math.abs(y) < 1e-8) return a;
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function roundedCorridorRing(points, widthYards = CORRIDOR_WIDTH_YARDS) {
+  if (!Array.isArray(points) || points.length < 2) return [];
+  const half = widthYards / 2;
+  const left = [];
+  const right = [];
+  const bearings = points.map((point, index) => {
+    if (index === 0) return bearingBetween(point, points[1]);
+    if (index === points.length - 1) return bearingBetween(points[index - 1], point);
+    return meanBearing(bearingBetween(points[index - 1], point), bearingBetween(point, points[index + 1]));
+  });
+  points.forEach((point, index) => {
+    left.push(destination(point, (bearings[index] + 270) % 360, half));
+    right.push(destination(point, (bearings[index] + 90) % 360, half));
+  });
+  const cap = (center, startBearing) => {
+    const arc = [];
+    for (let step = 1; step < 8; step += 1) {
+      arc.push(destination(center, (startBearing + (180 * step) / 8) % 360, half));
+    }
+    return arc;
+  };
+  const endBearing = bearings[bearings.length - 1];
+  const startBearing = bearings[0];
+  const ring = [
+    ...left,
+    ...cap(points[points.length - 1], (endBearing + 270) % 360),
+    ...right.reverse(),
+    ...cap(points[0], (startBearing + 90) % 360),
+  ];
+  if (ring.length < 4) return [];
+  ring.push(ring[0]);
+  return ring;
+}
+
+function syntheticCorridorFeature(hole) {
+  const tee = finiteLngLat(hole?.teeCenter) || finiteLngLat(hole?.tee);
+  const green = finiteLngLat(hole?.greenCenter) || finiteLngLat(hole?.green);
+  if (!tee || !green) return null;
+  const teePoint = { lon: tee[0], lat: tee[1] };
+  const greenPoint = { lon: green[0], lat: green[1] };
+  const fairwayRings = [];
+  pushGeoRings(fairwayRings, hole?.fairway || hole?.fairwayGeo);
+  const fairway = fairwayRings.filter((ring) => ring.length >= 3).sort((a, b) => b.length - a.length)[0];
+  const points = [teePoint];
+  if (fairway) {
+    const center = ringCentroid(fairway);
+    if (center && haversineMeters(teePoint, center) > 12 && haversineMeters(center, greenPoint) > 12) points.push(center);
+  }
+  points.push(greenPoint);
+  const ring = roundedCorridorRing(points, CORRIDOR_WIDTH_YARDS);
+  if (ring.length < 4) return null;
+  const number = Number(hole?.number);
+  return {
+    id: `synthetic-corridor-${Number.isFinite(number) ? number : 'h'}`,
+    kind: 'rough',
+    holeNumber: Number.isFinite(number) ? number : null,
+    rings: [ring],
+    generated: true,
+    isSynthetic: true,
+  };
+}
+
+function osmBoundaryPresent(geometry) {
+  const rings = [];
+  pushGeoRings(rings, geometry?.courseBoundary);
+  return rings.some((ring) => ring.length >= 4);
+}
+
 function featuresFromGeometry(geometry) {
   const holes = Array.isArray(geometry?.holes) ? geometry.holes : [];
   const out = [];
@@ -1025,8 +1133,32 @@ function featuresFromGeometry(geometry) {
     orient('green', green, 16, 12);
     orient('tee', tee, 6, 4);
   }
-  if (out.length) return out;
-  return Array.isArray(geometry?.features) ? geometry.features : [];
+  const list = out.length
+    ? out
+    : (Array.isArray(geometry?.features) ? geometry.features.filter((feature) => feature?.isSynthetic !== true) : []);
+  const pushShared = (kind, node) => {
+    const rings = [];
+    pushGeoRings(rings, node);
+    if (!rings.length) return;
+    list.push({
+      id: `course-${kind}-${list.length}`,
+      kind,
+      holeNumber: null,
+      rings,
+      isSynthetic: false,
+    });
+  };
+  pushShared('rough', geometry?.roughPolygons);
+  pushShared('rough', geometry?.courseBoundary);
+  pushShared('woods', geometry?.woodsPolygons);
+  pushShared('cartpath', geometry?.cartPaths);
+  if (!osmBoundaryPresent(geometry)) {
+    for (const hole of holes) {
+      const corridor = syntheticCorridorFeature(hole);
+      if (corridor) list.push(corridor);
+    }
+  }
+  return list;
 }
 
 function slopeBadge(info) {
@@ -1209,7 +1341,7 @@ export default function SatelliteHoleMap({
     const list = Array.isArray(features) ? features : [];
     if (!list.some((feature) => feature?.holeNumber != null)) return list;
     const number = Number(holeNum);
-    return list.filter((feature) => Number(feature.holeNumber) === number);
+    return list.filter((feature) => feature?.holeNumber == null || Number(feature.holeNumber) === number);
   }, [features, holeNum]);
   holeFeaturesRef.current = holeFeatures;
   const placedEnds = useMemo(() => {
@@ -1360,6 +1492,7 @@ export default function SatelliteHoleMap({
     let resizeTimer = 0;
     mapboxgl.accessToken = MAPBOX_TOKEN;
     installMapboxRtlPlugin();
+    ensureMapBackdrop();
     try {
       map = new mapboxgl.Map({
         container: mapContainerRef.current,
@@ -1469,7 +1602,10 @@ export default function SatelliteHoleMap({
     ensureOverlayLayers(map);
     ensureDispersionLayer(map);
     syncTourPaint(map);
+    setSourceData(map, 'hole-rough', polygonsFor(holeFeatures, 'rough'));
+    setSourceData(map, 'hole-woods', polygonsFor(holeFeatures, 'woods'));
     setSourceData(map, 'hole-fairways', polygonsFor(holeFeatures, 'fairway'));
+    setSourceData(map, 'hole-paths', linesFor(holeFeatures, 'cartpath'));
     setSourceData(map, 'hole-greens', polygonsFor(holeFeatures, 'green'));
     setSourceData(map, 'hole-bunkers', polygonsFor(holeFeatures, 'bunker'));
     setSourceData(map, 'hole-water', polygonsFor(holeFeatures, 'water'));
@@ -1583,6 +1719,15 @@ export default function SatelliteHoleMap({
       const teeMark = markerEl('min-height:22px;padding:0 6px;border-radius:9999px;background:#10B981;color:#0B0D0C;border:2px solid #fff;display:flex;align-items:center;font-size:10px;font-weight:800;pointer-events:none;white-space:nowrap');
       teeMark.textContent = 'Tee';
       add(new mapboxgl.Marker({ element: teeMark, anchor: 'center' }).setLngLat([playing.tee.lon, playing.tee.lat]).addTo(map));
+    }
+    const pinEnd = pin || playing.green;
+    if (playing.tee && pinEnd) {
+      const yards = metersToYards(haversineMeters(playing.tee, pinEnd));
+      const callout = markerEl('pointer-events:none;background:rgba(11,13,12,0.88);color:#FFFFFF;border:1px solid rgba(255,255,255,0.85);border-radius:9999px;padding:2px 8px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap');
+      callout.className = 'tabular-nums';
+      callout.textContent = Number.isFinite(yards) ? formatDistance(yards) : '—';
+      const mid = interpolate(playing.tee, pinEnd, pin ? 0.62 : 0.55);
+      add(new mapboxgl.Marker({ element: callout, anchor: 'center' }).setLngLat([mid.lon, mid.lat]).addTo(map));
     }
     [
       ['F', playing.front],
@@ -1850,7 +1995,7 @@ export default function SatelliteHoleMap({
           <div
             ref={mapContainerRef}
             className={fullscreen ? 'pointer-events-auto h-full min-h-[100dvh] w-full' : 'pointer-events-auto absolute inset-0 h-full w-full'}
-            style={{ backgroundColor: '#0B0D0C' }}
+            style={{ backgroundColor: '#0E1A14' }}
           />
         ) : null}
         {!MAPBOX_TOKEN || mapError ? (

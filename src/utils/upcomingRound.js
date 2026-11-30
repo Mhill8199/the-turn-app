@@ -105,31 +105,68 @@ export async function loadWardrobeCloset(userId) {
   }
 }
 
-function hourOf(stamp) {
-  const hour = Number(String(stamp).slice(11, 13));
-  return Number.isFinite(hour) ? hour : null;
+/** Used only when the tee-window forecast cannot be loaded. Quick-Shed is internal mode "easy". */
+export const DEFAULT_LAYERING_MODE = 'easy';
+
+const PRECIP_CODES = new Set([
+  51, 53, 55, 56, 57,
+  61, 63, 65, 66, 67,
+  71, 73, 75, 77,
+  80, 81, 82,
+  85, 86,
+  95, 96, 99,
+]);
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+/** Tee hour through four hours later, including the next calendar date when the window crosses midnight. */
+function teeWindowKeys(teeDate, teeTime) {
+  const [year, month, day] = String(teeDate || '').split('-').map(Number);
+  const hour = Number(String(teeTime || '').split(':')[0]);
+  if (!year || !month || !day || !Number.isFinite(hour) || hour < 0 || hour > 23) return [];
+  const base = Date.UTC(year, month - 1, day, hour, 0, 0);
+  const keys = [];
+  for (let step = 0; step <= 4; step += 1) {
+    const stamp = new Date(base + step * 60 * 60 * 1000);
+    keys.push(`${stamp.getUTCFullYear()}-${pad2(stamp.getUTCMonth() + 1)}-${pad2(stamp.getUTCDate())}T${pad2(stamp.getUTCHours())}:00`);
+  }
+  return keys;
+}
+
+function layeringFromWindow(rows) {
+  const rise = Math.max(...rows.map((row) => row.temp)) - rows[0].temp;
+  const avgTemp = rows.reduce((sum, row) => sum + row.temp, 0) / rows.length;
+  const avgWind = rows.reduce((sum, row) => sum + row.wind, 0) / rows.length;
+  const wet = rows.some((row) => PRECIP_CODES.has(row.code));
+  if (rise >= 10) return 'easy';
+  if (avgTemp <= 65 || avgWind >= 12 || wet) return 'hard';
+  return 'easy';
 }
 
 /**
- * Hourly Open-Meteo forecast for the tee-time window.
+ * Hourly Open-Meteo forecast from tee time through +4 hours at the course.
  * Returns unavailable instead of a guessed temperature when the request fails.
+ * mode is Quick-Shed ("easy") or Stay-On ("hard") from that window only.
  */
 export async function fetchTeeWindowForecast({ lat, lng, teeDate, teeTime }) {
   const latitude = Number(lat);
   const longitude = Number(lng);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !teeDate) {
+  const keys = teeWindowKeys(teeDate, teeTime);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !keys.length) {
     return { unavailable: true };
   }
 
   const url = new URL('https://api.open-meteo.com/v1/forecast');
   url.searchParams.set('latitude', String(latitude));
   url.searchParams.set('longitude', String(longitude));
-  url.searchParams.set('hourly', 'temperature_2m,wind_speed_10m');
+  url.searchParams.set('hourly', 'temperature_2m,wind_speed_10m,weather_code');
   url.searchParams.set('temperature_unit', 'fahrenheit');
   url.searchParams.set('wind_speed_unit', 'mph');
   url.searchParams.set('timezone', 'auto');
-  url.searchParams.set('start_date', teeDate);
-  url.searchParams.set('end_date', teeDate);
+  url.searchParams.set('start_date', keys[0].slice(0, 10));
+  url.searchParams.set('end_date', keys[keys.length - 1].slice(0, 10));
 
   try {
     const res = await fetch(url);
@@ -138,35 +175,26 @@ export async function fetchTeeWindowForecast({ lat, lng, teeDate, teeTime }) {
     const times = data?.hourly?.time || [];
     const temps = data?.hourly?.temperature_2m || [];
     const winds = data?.hourly?.wind_speed_10m || [];
-    const rows = times.map((stamp, index) => ({
-      hour: hourOf(stamp),
-      temp: Number(temps[index]),
-      wind: Number(winds[index]),
-    })).filter((row) => row.hour != null && Number.isFinite(row.temp) && Number.isFinite(row.wind));
+    const codes = data?.hourly?.weather_code || [];
+    const byKey = new Map();
+    times.forEach((stamp, index) => {
+      const key = String(stamp).slice(0, 16);
+      const temp = Number(temps[index]);
+      const wind = Number(winds[index]);
+      if (!key || !Number.isFinite(temp) || !Number.isFinite(wind)) return;
+      const code = Number(codes[index]);
+      byKey.set(key, { temp, wind, code: Number.isFinite(code) ? code : null });
+    });
+    const rows = keys.map((key) => byKey.get(key)).filter(Boolean);
+    if (!rows.length) return { unavailable: true };
 
-    const morning = rows.filter((row) => row.hour >= 6 && row.hour <= 12);
-    const teeHour = Number(String(teeTime || '08:00').slice(0, 2));
-    const start = Number.isFinite(teeHour) ? teeHour : 8;
-    const windowRows = rows.filter((row) => row.hour >= start && row.hour <= Math.min(start + 4, 23));
-    const sample = windowRows.length ? windowRows : [];
-    if (!morning.length || !sample.length) return { unavailable: true };
-
-    const swing = Math.max(...morning.map((row) => row.temp)) - Math.min(...morning.map((row) => row.temp));
-    const teeRow = rows.find((row) => row.hour === start) || sample[0];
-    const avgTemp = morning.reduce((sum, row) => sum + row.temp, 0) / morning.length;
-    const avgWind = sample.reduce((sum, row) => sum + row.wind, 0) / sample.length;
-    const quickShed = swing >= 10;
-    const steadyCoolOrWindy = avgTemp <= 65 || avgWind >= 12;
-    let mode = null;
-    if (quickShed) mode = 'easy';
-    else if (steadyCoolOrWindy) mode = 'hard';
-
+    const tee = rows[0];
     return {
       unavailable: false,
-      tempF: Math.round(teeRow.temp),
-      windMph: Math.round(teeRow.wind),
-      swingF: Math.round(swing),
-      mode,
+      tempF: Math.round(tee.temp),
+      windMph: Math.round(tee.wind),
+      swingF: Math.round(Math.max(...rows.map((row) => row.temp)) - tee.temp),
+      mode: layeringFromWindow(rows),
     };
   } catch {
     return { unavailable: true };
