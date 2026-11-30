@@ -1,805 +1,574 @@
-import { useState, useEffect } from 'react';
-import { Send, Share2, Check, Shirt, Trophy, Receipt, Award, Cloud, UserPlus, Crown, Ticket } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import CourseSearchField from '../components/CourseSearchField';
+import FoursomeSwipeDeck from '../components/FoursomeSwipeDeck';
 import { useAuth } from '../context/AuthContext';
-import { COURSE_PRESETS } from '../lib/weatherPhysics';
+import { supabase } from '../lib/supabase';
+import { haversineMeters } from '../utils/globalCourseCatalog';
+import { resolveVerification } from '../components/VerificationBadge';
+import {
+  DIVISION_KEY,
+  FOURS_DIVISIONS,
+  candidateHandicap,
+  divisionLabel,
+  filterFoursomes,
+  formatIndex,
+  handicapBounds,
+  normalizeDivision,
+  readMatchHandicap,
+} from '../utils/matchmaking';
 
-function computeLiveRoundStats() {
+const STORAGE_KEY = 'the-turn-round-lobbies';
+const MILES = 1609.344;
+
+function readStore() {
   try {
-    const scoresMap = JSON.parse(localStorage.getItem('the-turn-scores-v2') || '{}');
-    const customCourses = JSON.parse(localStorage.getItem('the-turn-custom-courses') || '[]');
-    const allCourses = [...customCourses, ...COURSE_PRESETS];
-
-    let bestStats = null;
-
-    for (const [courseKey, holeMap] of Object.entries(scoresMap)) {
-      if (!holeMap || typeof holeMap !== 'object') continue;
-      const holeNums = Object.keys(holeMap).map(Number).filter((n) => !Number.isNaN(n));
-      if (holeNums.length === 0) continue;
-
-      const matchedCourse = allCourses.find((c) => c.id === courseKey);
-      let totalStrokes = 0;
-      let totalPutts = 0;
-      let girHits = 0;
-      let firHits = 0;
-      let firEligible = 0;
-
-      for (const hNum of holeNums) {
-        const holeMeta = matchedCourse?.holes?.find((h) => h.number === hNum) || { par: 4 };
-        const entry = holeMap[hNum];
-        const st = typeof entry === 'number' ? entry : Number(entry?.strokes ?? holeMeta.par);
-        const pt = typeof entry === 'number' ? 2 : Number(entry?.putts ?? 2);
-        const isGir =
-          typeof entry === 'number'
-            ? st - pt <= holeMeta.par - 2
-            : entry?.gir !== undefined
-            ? Boolean(entry.gir)
-            : st - pt <= holeMeta.par - 2;
-        const firVal = typeof entry === 'number' ? 'hit' : entry?.fir;
-
-        totalStrokes += st;
-        totalPutts += pt;
-        if (isGir) girHits += 1;
-        if (holeMeta.par > 3) {
-          firEligible += 1;
-          if (firVal === 'hit') firHits += 1;
-        }
-      }
-
-      const holesCount = holeNums.length;
-      const girPct = Math.round((girHits / holesCount) * 100);
-      const firPct = firEligible > 0 ? Math.round((firHits / firEligible) * 100) : null;
-
-      if (!bestStats || holesCount >= bestStats.holesCount) {
-        bestStats = {
-          holesCount,
-          totalStrokes,
-          totalPutts,
-          girHits,
-          girPct,
-          firHits,
-          firEligible,
-          firPct,
-          courseName: matchedCourse?.name || null,
-        };
-      }
-    }
-
-    return bestStats;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    return {
+      lobbies: Array.isArray(parsed?.lobbies) ? parsed.lobbies : [],
+      members: Array.isArray(parsed?.members) ? parsed.members : [],
+    };
   } catch {
-    return null;
+    return { lobbies: [], members: [] };
   }
 }
 
-export default function FoursomeHub({ isPro = false, onOpenPaywall, onRequireAuth }) {
-  const { user, refreshProfile } = useAuth();
-  const initialInviteId = new URLSearchParams(window.location.search).get('invite');
-  const initialLockedFit = localStorage.getItem('the-turn-locked-fit') || 'Navy Polo - Stone Shorts - FJ White';
-  const liveStats = computeLiveRoundStats();
+function writeStore(store) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // The in-memory lobby still keeps the seat code on screen.
+  }
+}
 
-  const [roundId, setRoundId] = useState(initialInviteId);
-  const [course, setCourse] = useState(liveStats?.courseName || '');
-  const [teeTime, setTeeTime] = useState('Saturday - 7:00 AM');
-  const [sideGame, setSideGame] = useState('$5 Nassau (Auto-Press)');
-  const [skinValue, setSkinValue] = useState(5);
-  const [clubhouseTab, setClubhouseTab] = useState(84);
-  const [copied, setCopied] = useState(false);
-  const [crewCopied, setCrewCopied] = useState(false);
-  const [recapCopied, setRecapCopied] = useState(false);
-  const [syncStatus, setSyncStatus] = useState(initialInviteId ? 'Live Invite Link Active' : 'Local Foursome');
+function makeSeatCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else bytes.forEach((_, index) => { bytes[index] = Math.floor(Math.random() * 256); });
+  let body = '';
+  for (const byte of bytes) body += alphabet[byte % alphabet.length];
+  return `TURN-${body}`;
+}
 
-  const [crewPass, setCrewPass] = useState(null);
-  const [crewSeats, setCrewSeats] = useState([]);
-  const [redeemCodeInput, setRedeemCodeInput] = useState('');
-  const [redeemMsg, setRedeemMsg] = useState('');
+function normalizeSeatCode(value) {
+  const compact = String(value || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (/^[A-Z0-9]{6}$/.test(compact)) return `TURN-${compact}`;
+  return compact;
+}
 
-  const [joinName, setJoinName] = useState('');
-  const [joinFit, setJoinFit] = useState('Blue Polo - Dark Pants - Grey Shoes');
-  const [joinHcp, setJoinHcp] = useState(12);
+function displayNameOf(user, profile) {
+  return profile?.display_name || profile?.full_name || user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'You';
+}
 
-  const [players, setPlayers] = useState([
-    {
-      id: '1',
-      name: 'You',
-      status: 'IN',
-      fit: initialLockedFit,
-      tee: 'Blue',
-      hcp: 10,
-      skins: 2,
-      score: liveStats ? liveStats.totalStrokes : 78,
-      putts: liveStats ? liveStats.totalPutts : null,
-      girPct: liveStats ? liveStats.girPct : null,
-      firPct: liveStats ? liveStats.firPct : null,
-      holesCount: liveStats ? liveStats.holesCount : null,
-    },
-    { id: '2', name: 'Jason', status: 'IN', fit: 'Grey Polo - Black Pants - Jordan Low', tee: 'Blue', hcp: 14, skins: 1, score: 81 },
-    { id: '3', name: 'Rylie', status: 'IN', fit: 'White Polo - Navy Shorts', tee: 'Blue', hcp: 8, skins: 2, score: 79 },
-    { id: '4', name: 'Ryan', status: 'MAYBE', fit: 'Pending fit lock', tee: 'Blue', hcp: 18, skins: 0, score: 84 },
-  ]);
+function rosterFor(lobbyId, members) {
+  return (members || []).filter((member) => String(member.lobby_id || member.round_lobby_id || '') === String(lobbyId));
+}
 
-  const loadCrewPass = async () => {
-    if (!user?.id) return;
-    const { data: passes } = await supabase
-      .from('crew_passes')
-      .select('*')
-      .eq('active', true)
-      .order('created_at', { ascending: false })
-      .limit(1);
-
-    if (passes && passes.length > 0) {
-      const pass = passes[0];
-      setCrewPass(pass);
-      const { data: seats } = await supabase
-        .from('crew_pass_seats')
-        .select('*')
-        .eq('pass_id', pass.id)
-        .order('claimed_at', { ascending: true });
-      setCrewSeats(seats || []);
+function readSavedDivision(userId, profile) {
+  const fromProfile = normalizeDivision(profile?.preferred_foursome_division);
+  if (fromProfile) return fromProfile;
+  try {
+    const dedicated = normalizeDivision(localStorage.getItem(DIVISION_KEY));
+    if (dedicated) return dedicated;
+    if (userId) {
+      const mirror = JSON.parse(localStorage.getItem(`turn_user_profile_${userId}`) || 'null');
+      return normalizeDivision(mirror?.preferred_foursome_division) || 'coed';
     }
+  } catch {
+    return 'coed';
+  }
+  return 'coed';
+}
+
+function toRow(lobby, members, origin) {
+  const roster = rosterFor(lobby.id, members);
+  const host = roster.find((member) => String(member.user_id || '') === String(lobby.host_id || '')) || roster[0];
+  const lat = Number(lobby.lat);
+  const lon = Number(lobby.lon);
+  const miles = origin && Number.isFinite(lat) && Number.isFinite(lon)
+    ? haversineMeters(origin.lat, origin.lon, lat, lon) / MILES
+    : null;
+  return {
+    ...lobby,
+    courseName: lobby.course_name || '',
+    course_name: lobby.course_name || '',
+    city: lobby.city || '',
+    state: lobby.state || '',
+    division: lobby.division || '',
+    handicap: candidateHandicap({ ...lobby, members: roster, handicap: lobby.host_handicap }),
+    hostName: lobby.host_name || host?.display_name || 'Host',
+    verification: lobby.host_verification || resolveVerification(host || {}),
+    members: roster,
+    spotsTotal: Number(lobby.spots_total) || 4,
+    spotsFilled: roster.length || Number(lobby.spots_filled) || 0,
+    distanceMiles: miles,
+    lat: Number.isFinite(lat) ? lat : null,
+    lon: Number.isFinite(lon) ? lon : null,
   };
+}
+
+export default function FoursomeHub({ onLaunchRound }) {
+  const { user, profile, saveProfile } = useAuth();
+  const [panel, setPanel] = useState('deck');
+  const [store, setStore] = useState(() => readStore());
+  const [origin, setOrigin] = useState(null);
+  const [course, setCourse] = useState(null);
+  const [gpsNote, setGpsNote] = useState('');
+  const [division, setDivision] = useState(() => readSavedDivision(user?.id, profile));
+  const [matchHandicap, setMatchHandicap] = useState(true);
+  const [postMatch, setPostMatch] = useState(true);
+  const [postDivision, setPostDivision] = useState(() => readSavedDivision(user?.id, profile));
+  const [teeTime, setTeeTime] = useState('');
+  const [seatInput, setSeatInput] = useState('');
+  const [notice, setNotice] = useState('');
+  const [postedCode, setPostedCode] = useState('');
+  const [joined, setJoined] = useState(null);
+  const [passed, setPassed] = useState(() => new Set());
+  const userHandicap = readMatchHandicap(profile);
+  const bounds = handicapBounds(userHandicap);
+  const name = displayNameOf(user, profile);
 
   useEffect(() => {
-    loadCrewPass();
-  }, [user?.id]);
+    const next = readSavedDivision(user?.id, profile);
+    setDivision(next);
+    setPostDivision(next);
+  }, [user?.id, profile?.preferred_foursome_division]);
 
-  const handleCreateDemoPass = async () => {
-    if (!user?.id) {
-      onRequireAuth?.();
-      return;
-    }
-    const code = `TURN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    const { data: created } = await supabase
-      .from('crew_passes')
-      .insert({ owner_id: user.id, invite_code: code, max_seats: 4, active: true })
-      .select()
-      .single();
+  const persist = useCallback((next) => {
+    setStore(next);
+    writeStore(next);
+  }, []);
 
-    if (created) {
-      await supabase.from('crew_pass_seats').insert({
-        pass_id: created.id,
-        member_id: user.id,
-        member_email: user.email,
-      });
-      await loadCrewPass();
-    }
-  };
-
-  const handleRedeemCrewCode = async (e) => {
-    e.preventDefault();
-    if (!redeemCodeInput.trim()) return;
-    if (!user?.id) {
-      onRequireAuth?.();
-      return;
-    }
-    setRedeemMsg('Checking Crew Pass...');
-    const { data, error } = await supabase.rpc('claim_crew_seat', {
-      p_invite_code: redeemCodeInput.trim(),
-    });
-    if (error) {
-      setRedeemMsg(error.message);
-    } else if (data?.ok) {
-      setRedeemMsg(data.message || 'Tour Pro seat unlocked!');
-      setRedeemCodeInput('');
-      refreshProfile?.();
-      loadCrewPass();
-    } else {
-      setRedeemMsg(data?.error || 'Unable to claim seat.');
-    }
-  };
-
-  useEffect(() => {
-    if (!roundId) return;
-
-    const loadLiveRound = async () => {
-      const { data: roundRow } = await supabase.from('rounds').select('*').eq('id', roundId).single();
-      if (roundRow) {
-        setCourse(roundRow.course_name);
-        setTeeTime(roundRow.tee_time_label);
-        if (roundRow.side_game) setSideGame(roundRow.side_game);
-        setSyncStatus('Live Cloud Synced');
+  const refresh = useCallback(async () => {
+    const local = readStore();
+    try {
+      const lobbyResult = await supabase.from('round_lobbies').select('*').limit(80);
+      if (lobbyResult.error) {
+        persist(local);
+        return;
       }
-
-      const { data: playerRows } = await supabase
-        .from('round_players')
-        .select('*')
-        .eq('round_id', roundId)
-        .order('updated_at', { ascending: true });
-
-      if (playerRows && playerRows.length > 0) {
-        setPlayers(
-          playerRows.map((r) => ({
-            id: r.id,
-            name: r.player_name,
-            status: r.status || 'MAYBE',
-            fit: r.outfit_summary || 'Pending fit lock',
-            tee: r.tee_box || 'Blue',
-            hcp: Number(r.handicap) || 12,
-            skins: r.skins || 0,
-            score: r.score || 80,
-          }))
-        );
+      let members = [];
+      try {
+        const memberResult = await supabase.from('round_lobby_members').select('*').limit(300);
+        if (!memberResult.error) members = memberResult.data || [];
+      } catch {
+        members = local.members;
       }
-    };
-
-    loadLiveRound();
-
-    const channel = supabase
-      .channel(`round-${roundId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'round_players', filter: `round_id=eq.${roundId}` },
-        () => loadLiveRound()
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [roundId]);
-
-  const publishLiveInvite = async () => {
-    if (roundId) return roundId;
-    setSyncStatus('Publishing live link...');
-    const { data: createdRound, error } = await supabase
-      .from('rounds')
-      .insert({
-        host_id: user?.id || null,
-        course_name: course,
-        tee_time_label: teeTime,
-        side_game: sideGame,
-      })
-      .select()
-      .single();
-
-    if (error || !createdRound) {
-      setSyncStatus('Offline Link Mode');
-      return null;
+      const remoteIds = new Set((lobbyResult.data || []).map((row) => String(row.id)));
+      const lobbies = [
+        ...(lobbyResult.data || []).map((row) => ({ ...row, source: 'remote' })),
+        ...local.lobbies.filter((row) => row?.id && !remoteIds.has(String(row.id))),
+      ];
+      persist({ lobbies, members: [...members, ...local.members] });
+    } catch {
+      persist(local);
     }
+  }, [persist]);
 
-    const rows = players.map((p) => ({
-      round_id: createdRound.id,
-      player_name: p.name,
-      status: p.status,
-      tee_box: p.tee,
-      outfit_summary: p.fit,
-      skins: p.skins,
-      score: p.score,
-    }));
+  useEffect(() => { refresh(); }, [refresh]);
 
-    const { data: insertedPlayers } = await supabase.from('round_players').insert(rows).select();
-    if (insertedPlayers) {
-      setPlayers(
-        insertedPlayers.map((r, idx) => ({
-          id: r.id,
-          name: r.player_name,
-          status: r.status,
-          fit: r.outfit_summary,
-          tee: r.tee_box,
-          hcp: players[idx]?.hcp ?? 12,
-          skins: r.skins,
-          score: r.score,
-        }))
-      );
-    }
-
-    setRoundId(createdRound.id);
-    window.history.replaceState({}, '', `${window.location.pathname}?invite=${createdRound.id}`);
-    setSyncStatus('Live Cloud Synced');
-    return createdRound.id;
-  };
-
-  const inviteUrl = roundId
-    ? `${window.location.origin}/?invite=${roundId}`
-    : `${window.location.origin}/`;
-
-  const smsBody = encodeURIComponent(
-    `Tee time locked for ${course} (${teeTime}). Side game: ${sideGame}. Tap IN & lock your outfit on The Turn: ${inviteUrl}`
+  const rows = useMemo(
+    () => (store.lobbies || []).map((lobby) => toRow(lobby, store.members, origin)).filter((row) => row.spotsFilled < row.spotsTotal),
+    [store, origin]
   );
 
-  const copyInviteLink = async () => {
-    const activeId = await publishLiveInvite();
-    const urlToCopy = activeId ? `${window.location.origin}/?invite=${activeId}` : inviteUrl;
-    navigator.clipboard.writeText(urlToCopy);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  };
+  const visible = useMemo(() => filterFoursomes(rows, {
+    userHandicap,
+    matchHandicap: Boolean(bounds) && matchHandicap,
+    division,
+    course,
+    origin: course ? null : origin,
+  }).filter((row) => !passed.has(String(row.id))), [rows, userHandicap, bounds, matchHandicap, division, course, origin, passed]);
 
-  const crewInviteUrl = crewPass ? `${window.location.origin}/?crew=${crewPass.invite_code}` : '';
-  const crewSmsBody = crewPass
-    ? encodeURIComponent(
-        `I grabbed our 4-seat Foursome Crew Pass on The Turn ($299.99/yr). Tap this link to claim 1 of the 3 open Tour Pro seats automatically: ${crewInviteUrl}`
-      )
-    : '';
+  const mine = useMemo(() => (store.lobbies || []).map((lobby) => toRow(lobby, store.members, origin)).filter((row) => (
+    String(row.host_id || '') === String(user?.id || '')
+    || (row.members || []).some((member) => String(member.user_id || '') === String(user?.id || ''))
+  )), [store, origin, user?.id]);
 
-  const copyCrewInviteLink = () => {
-    if (!crewInviteUrl) return;
-    navigator.clipboard.writeText(crewInviteUrl);
-    setCrewCopied(true);
-    setTimeout(() => setCrewCopied(false), 2500);
-  };
-
-  const cycleStatus = async (id) => {
-    const order = ['IN', 'MAYBE', 'OUT'];
-    const target = players.find((p) => p.id === id);
-    if (!target) return;
-    const nextStatus = order[(order.indexOf(target.status) + 1) % order.length];
-
-    setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, status: nextStatus } : p)));
-    if (roundId) {
-      await supabase.from('round_players').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('id', id);
+  const chooseDivision = async (next) => {
+    const value = normalizeDivision(next) || 'coed';
+    setDivision(value);
+    setPostDivision(value);
+    try {
+      localStorage.setItem(DIVISION_KEY, value);
+    } catch {
+      // The profile mirror still records the choice when the write succeeds.
+    }
+    try {
+      await saveProfile?.({ preferred_foursome_division: value });
+    } catch {
+      setNotice('Division saved on this device.');
     }
   };
 
-  const adjustSkins = async (id, delta) => {
-    const target = players.find((p) => p.id === id);
-    if (!target) return;
-    const nextSkins = Math.max(0, target.skins + delta);
-
-    setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, skins: nextSkins } : p)));
-    if (roundId) {
-      await supabase.from('round_players').update({ skins: nextSkins, updated_at: new Date().toISOString() }).eq('id', id);
+  const useGps = () => {
+    if (!navigator.geolocation) {
+      setGpsNote('GPS is unavailable on this device.');
+      return;
     }
+    setGpsNote('Finding nearby courses...');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setOrigin({ lat: position.coords.latitude, lon: position.coords.longitude });
+        setCourse(null);
+        setGpsNote('Showing foursomes near you.');
+      },
+      () => setGpsNote('GPS was not granted. Search a course instead.'),
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+    );
   };
 
-  const updatePlayerHcp = (id, hcpVal) => {
-    const cleanHcp = Math.max(0, Math.min(54, Number(hcpVal) || 0));
-    setPlayers((prev) => prev.map((p) => (p.id === id ? { ...p, hcp: cleanHcp } : p)));
+  const rememberJoin = (lobby, member) => {
+    const local = readStore();
+    const members = local.members.filter((item) => !(String(item.lobby_id) === String(lobby.id) && String(item.user_id || item.id) === String(member.user_id || member.id)));
+    members.push(member);
+    persist({
+      lobbies: local.lobbies.map((item) => (String(item.id) === String(lobby.id) ? { ...item, spots_filled: rosterFor(lobby.id, members).length } : item)),
+      members,
+    });
   };
 
-  const handleBuddyJoin = async (e) => {
-    e.preventDefault();
-    if (!joinName.trim()) return;
-    const newEntry = {
-      id: crypto.randomUUID(),
-      name: joinName.trim(),
-      status: 'IN',
-      fit: joinFit.trim() || 'Fit locked',
-      tee: 'Blue',
-      hcp: Math.max(0, Math.min(54, Number(joinHcp) || 12)),
-      skins: 0,
-      score: 80,
+  const joinLobby = async (card) => {
+    const lobby = (store.lobbies || []).find((item) => String(item.id) === String(card.id)) || card;
+    if ((card.spotsFilled || 0) >= (card.spotsTotal || 4)) {
+      setNotice('That foursome is full.');
+      return;
+    }
+    const member = {
+      id: globalThis.crypto?.randomUUID?.() || `member-${Date.now()}`,
+      lobby_id: lobby.id,
+      user_id: user?.id || null,
+      display_name: name,
+      handicap: userHandicap,
+      joined_at: new Date().toISOString(),
     };
-
-    if (roundId) {
-      const { data } = await supabase
-        .from('round_players')
-        .insert({
-          round_id: roundId,
-          player_name: newEntry.name,
-          status: 'IN',
-          tee_box: 'Blue',
-          outfit_summary: newEntry.fit,
-          skins: 0,
-          score: 80,
-        })
-        .select()
-        .single();
-      if (data) newEntry.id = data.id;
+    try {
+      const { error } = await supabase.from('round_lobby_members').insert({
+        lobby_id: lobby.id,
+        user_id: user?.id || null,
+        display_name: name,
+      });
+      if (error) setNotice('Seat kept on this device.');
+    } catch {
+      setNotice('Seat kept on this device.');
     }
-
-    setPlayers((prev) => [...prev, newEntry]);
-    setJoinName('');
+    rememberJoin(lobby, member);
+    setJoined({ ...card, members: [...(card.members || []), member] });
+    setNotice('');
   };
 
-  const activePlayers = players.filter((p) => p.status !== 'OUT');
-  const activeCount = Math.max(1, activePlayers.length);
-  const totalSkins = activePlayers.reduce((sum, p) => sum + p.skins, 0);
-  const perPlayerTab = Math.round((Number(clubhouseTab) || 0) / activeCount);
-  const lowHcp = activePlayers.reduce((min, p) => Math.min(min, Number(p.hcp) || 0), Infinity);
-  const baselineHcp = Number.isFinite(lowHcp) ? lowHcp : 0;
-
-  const shareRecapCard = () => {
-    const lines = activePlayers
-      .map((p) => {
-        const playingStrokes = Math.max(0, (Number(p.hcp) || 0) - baselineHcp);
-        const netScore = p.score - playingStrokes;
-        const skinNet = p.skins * skinValue * (activeCount - 1) - (totalSkins - p.skins) * skinValue;
-        const finalNet = skinNet - perPlayerTab;
-        const statDetail =
-          p.id === '1' && liveStats
-            ? ` | GIR ${liveStats.girPct}% | FIR ${liveStats.firPct !== null ? `${liveStats.firPct}%` : 'N/A'} | Putts ${liveStats.totalPutts} (${liveStats.holesCount}h)`
-            : '';
-        return `${p.name} (HCP ${p.hcp}): Gross ${p.score} / Net ${netScore}${statDetail} (${p.skins} skins | Net ${finalNet >= 0 ? `+$${finalNet}` : `-$${Math.abs(finalNet)}`})`;
-      })
-      .join('\n');
-
-    const recapText = `THE TURN - Round Recap\n${course} (${teeTime})\n${lines}\nTracked on ${window.location.origin}`;
-    navigator.clipboard.writeText(recapText);
-    setRecapCopied(true);
-    setTimeout(() => setRecapCopied(false), 2500);
+  const joinByCode = async (event) => {
+    event.preventDefault();
+    const code = normalizeSeatCode(seatInput);
+    if (!/^TURN-[A-Z0-9]{6}$/.test(code)) {
+      setNotice('Enter a foursome seat code like TURN- followed by 6 characters.');
+      return;
+    }
+    let lobby = (store.lobbies || []).find((item) => String(item.seat_code || '').toUpperCase() === code);
+    if (!lobby) {
+      try {
+        const { data, error } = await supabase.from('round_lobbies').select('*').eq('seat_code', code).limit(1);
+        if (!error && data?.[0]) {
+          lobby = data[0];
+          const local = readStore();
+          persist({ lobbies: [lobby, ...local.lobbies], members: local.members });
+        }
+      } catch {
+        lobby = null;
+      }
+    }
+    if (!lobby) {
+      setNotice('No open foursome for that seat code.');
+      return;
+    }
+    const row = toRow(lobby, store.members, origin);
+    await joinLobby(row);
+    setSeatInput('');
   };
+
+  const postRound = async (event) => {
+    event.preventDefault();
+    const courseName = course?.name || '';
+    if (!courseName || !teeTime) {
+      setNotice('Lock a course and add a tee time.');
+      return;
+    }
+    const divisionValue = normalizeDivision(postDivision);
+    if (!divisionValue) {
+      setNotice('Choose a foursome division.');
+      return;
+    }
+    const seatCode = makeSeatCode();
+    const localId = globalThis.crypto?.randomUUID?.() || `lobby-${Date.now()}`;
+    const range = postMatch ? handicapBounds(userHandicap) : null;
+    const localLobby = {
+      id: localId,
+      course_name: courseName,
+      city: course?.city || '',
+      state: course?.state || '',
+      tee_time: teeTime,
+      spots_total: 4,
+      spots_filled: 1,
+      seat_code: seatCode,
+      host_id: user?.id || null,
+      host_name: name,
+      host_handicap: userHandicap,
+      host_verification: resolveVerification(profile, { gpsOnDevice: Boolean(origin) }),
+      division: divisionValue,
+      min_handicap: range?.min ?? null,
+      max_handicap: range?.max ?? null,
+      lat: course?.lat ?? origin?.lat ?? null,
+      lon: course?.lon ?? origin?.lon ?? null,
+      source: 'local',
+    };
+    const hostMember = {
+      id: `host-${localId}`,
+      lobby_id: localId,
+      user_id: user?.id || null,
+      display_name: name,
+      handicap: userHandicap,
+    };
+    let saved = localLobby;
+    try {
+      const payload = {
+        course_name: courseName,
+        tee_time: teeTime,
+        spots_total: 4,
+        seat_code: seatCode,
+        host_id: user?.id || null,
+        lat: localLobby.lat,
+        lon: localLobby.lon,
+        division: divisionValue,
+        min_handicap: localLobby.min_handicap,
+        max_handicap: localLobby.max_handicap,
+        status: 'open',
+      };
+      let inserted = await supabase.from('round_lobbies').insert(payload).select('*').maybeSingle();
+      if (inserted.error) {
+        const slim = { course_name: courseName, tee_time: teeTime, spots_total: 4, seat_code: seatCode, host_id: user?.id || null };
+        inserted = await supabase.from('round_lobbies').insert(slim).select('*').maybeSingle();
+      }
+      if (!inserted.error && inserted.data?.id) {
+        saved = { ...localLobby, ...inserted.data, id: inserted.data.id, seat_code: inserted.data.seat_code || seatCode, division: divisionValue, source: 'remote' };
+        hostMember.lobby_id = saved.id;
+        await supabase.from('round_lobby_members').insert({ lobby_id: saved.id, user_id: user?.id || null, display_name: name });
+      }
+    } catch {
+      saved = localLobby;
+    }
+    const local = readStore();
+    persist({
+      lobbies: [saved, ...local.lobbies.filter((item) => String(item.id) !== String(saved.id))],
+      members: [...local.members, hostMember],
+    });
+    setPostedCode(saved.seat_code || seatCode);
+    setNotice('Open foursome posted.');
+  };
+
+  const launch = (card) => {
+    const partners = (card.members || []).map((member) => member.display_name).filter(Boolean);
+    onLaunchRound?.({
+      token: `${card.id}-${Date.now()}`,
+      lobbyId: card.id,
+      courseId: card.course_id || '',
+      courseName: card.courseName || card.course_name,
+      city: card.city,
+      state: card.state,
+      lat: card.lat,
+      lon: card.lon,
+      partners,
+    });
+  };
+
+  const courseMiles = course && origin && course.lat != null && course.lon != null
+    ? haversineMeters(origin.lat, origin.lon, Number(course.lat), Number(course.lon)) / MILES
+    : null;
+  const panels = [
+    ['deck', 'Swipe Deck'],
+    ['lobbies', 'My Lobbies / Post Tee Time'],
+    ['activity', 'Activity'],
+  ];
 
   return (
-    <div className="space-y-4 pb-24">
-      {/* Live Scorecard Stats Banner (Total Strokes, GIR%, FIR%, Putts) */}
-      {liveStats && (
-        <div className="rounded-3xl p-3.5 border space-y-2" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-emerald)' }}>
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-emerald)' }}>
-              Your Live Round Stats ({liveStats.holesCount} Holes Logged)
-            </span>
-            <span className="font-mono text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              Synced to Recap
-            </span>
-          </div>
-          <div className="grid grid-cols-4 gap-1.5 text-center text-xs" data-numeric>
-            <div className="p-2 rounded-xl border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Strokes</div>
-              <div className="font-mono font-bold tabular-nums">{liveStats.totalStrokes}</div>
-            </div>
-            <div className="p-2 rounded-xl border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>GIR %</div>
-              <div className="font-mono font-bold tabular-nums">{liveStats.girPct}%</div>
-            </div>
-            <div className="p-2 rounded-xl border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>FIR %</div>
-              <div className="font-mono font-bold tabular-nums">{liveStats.firPct !== null ? `${liveStats.firPct}%` : 'N/A'}</div>
-            </div>
-            <div className="p-2 rounded-xl border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Putts</div>
-              <div className="font-mono font-bold tabular-nums">{liveStats.totalPutts}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Foursome Crew Pass (4-Seat Manager & Buddy Redemption) */}
-      <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-gold)' }}>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent-gold)' }}>
-            <Crown size={14} /> Foursome Crew Pass (4 Seats)
-          </span>
-          {crewPass && (
-            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-emerald)' }}>
-              {crewSeats.length}/{crewPass.max_seats} Claimed
-            </span>
-          )}
-        </div>
-
-        {crewPass ? (
-          <>
-            <div className="p-3 rounded-xl border flex items-center justify-between" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div>
-                <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>Pass Invite Code</div>
-                <div className="font-mono font-bold text-sm tracking-wider">{crewPass.invite_code}</div>
-              </div>
-              <div className="flex gap-1.5">
-                <a
-                  href={`sms:?&body=${crewSmsBody}`}
-                  className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--accent-emerald)' }}
-                >
-                  <Send size={12} /> Text 3 Buddies
-                </a>
-                <button
-                  type="button"
-                  onClick={copyCrewInviteLink}
-                  className="px-2.5 py-2 rounded-xl border text-xs font-medium flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-                >
-                  {crewCopied ? <Check size={13} className="text-emerald-500" /> : <Share2 size={13} />}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 text-xs">
-              {[0, 1, 2, 3].map((slotIdx) => {
-                const seat = crewSeats[slotIdx];
-                return (
-                  <div
-                    key={slotIdx}
-                    className="p-2 rounded-xl border truncate"
-                    style={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: seat ? 'var(--accent-emerald)' : 'var(--border-subtle)',
-                    }}
-                  >
-                    <div className="text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>
-                      Seat {slotIdx + 1} {slotIdx === 0 ? '(Host)' : ''}
-                    </div>
-                    <div className="font-medium truncate">
-                      {seat ? seat.member_email || 'Tour Pro Active' : 'Open - Share Link'}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <div className="space-y-2.5">
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Unlock Tour Pro for you and 3 playing partners with one Foursome Crew Pass ($299.99/yr), or enter a buddy&apos;s invite code below.
-            </p>
-            <div className="flex gap-2">
-              {isPro && user ? (
-                <button
-                  type="button"
-                  onClick={handleCreateDemoPass}
-                  className="flex-1 min-h-[44px] py-2 rounded-xl text-xs font-semibold text-white"
-                  style={{ backgroundColor: 'var(--accent-emerald)' }}
-                >
-                  Generate My 4-Seat Crew Code
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenPaywall?.('Foursome Crew Pass (4 Tour Pro Seats - $299.99/yr)')}
-                  className="flex-1 min-h-[44px] py-2 rounded-xl text-xs font-semibold text-white"
-                  style={{ backgroundColor: 'var(--accent-emerald)' }}
-                >
-                  Get Foursome Crew Pass ($299.99/yr)
-                </button>
-              )}
-            </div>
-
-            <form onSubmit={handleRedeemCrewCode} className="flex gap-1.5 pt-1">
-              <div className="relative flex-1">
-                <Ticket size={13} className="absolute left-2.5 top-2.5 opacity-60" />
-                <input
-                  type="text"
-                  placeholder="Have a code? e.g. TURN-8X92KP"
-                  value={redeemCodeInput}
-                  onChange={(e) => setRedeemCodeInput(e.target.value)}
-                  className="w-full rounded-xl pl-8 pr-2.5 py-1.5 text-xs font-mono border uppercase"
-                  style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-              <button
-                type="submit"
-                className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border"
-                style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}
-              >
-                Claim Seat
-              </button>
-            </form>
-            {redeemMsg && <p className="text-[11px] font-medium" style={{ color: 'var(--accent-emerald)' }}>{redeemMsg}</p>}
-          </div>
-        )}
-      </div>
-
-      {/* Active Foursome Tee Time & Invite */}
-      <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-            <Cloud size={13} /> {syncStatus}
-          </span>
-          <span className="text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
-            {activeCount}/{players.length} Confirmed
-          </span>
-        </div>
-
-        <input
-          type="text"
-          value={course}
-          onChange={(e) => setCourse(e.target.value)}
-          className="w-full font-bold text-base bg-transparent border-b pb-1 focus:outline-none"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        />
-
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <input
-            type="text"
-            value={teeTime}
-            onChange={(e) => setTeeTime(e.target.value)}
-            className="rounded-xl px-3 py-2 border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-          <input
-            type="text"
-            value={sideGame}
-            onChange={(e) => setSideGame(e.target.value)}
-            className="rounded-xl px-3 py-2 border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-        </div>
-
-        <div className="flex gap-2 pt-1">
-          <a
-            href={`sms:?&body=${smsBody}`}
-            onClick={publishLiveInvite}
-            className="flex-1 py-2.5 rounded-xl font-semibold text-xs text-white flex items-center justify-center gap-1.5"
-            style={{ backgroundColor: 'var(--accent-emerald)' }}
-          >
-            <Send size={14} /> Text Live Invite
-          </a>
-          <button
-            type="button"
-            onClick={copyInviteLink}
-            className="px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center gap-1.5"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          >
-            {copied ? <><Check size={14} className="text-emerald-500" /> Live Link Copied</> : <><Share2 size={14} /> Share Link</>}
-          </button>
-        </div>
-      </div>
-
-      <form onSubmit={handleBuddyJoin} className="rounded-3xl p-3.5 border space-y-2" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-        <div className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent-emerald)' }}>
-          <UserPlus size={13} /> Quick RSVP, HCP & Outfit Lock
-        </div>
-        <div className="grid grid-cols-6 gap-1.5">
-          <input
-            type="text"
-            placeholder="Name"
-            value={joinName}
-            onChange={(e) => setJoinName(e.target.value)}
-            className="col-span-2 rounded-xl px-2 py-1.5 text-xs border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-          <input
-            type="number"
-            placeholder="HCP"
-            value={joinHcp}
-            onChange={(e) => setJoinHcp(e.target.value)}
-            className="col-span-1 rounded-xl px-1.5 py-1.5 text-xs font-mono border text-center"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-          <input
-            type="text"
-            placeholder="Fit"
-            value={joinFit}
-            onChange={(e) => setJoinFit(e.target.value)}
-            className="col-span-2 rounded-xl px-2 py-1.5 text-xs border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-          <button
-            type="submit"
-            className="col-span-1 rounded-xl text-xs font-semibold text-white"
-            style={{ backgroundColor: 'var(--accent-emerald)' }}
-          >
-            In
-          </button>
-        </div>
-      </form>
-
-      <div className="rounded-3xl p-4 border space-y-2.5" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-sm flex items-center gap-1.5">
-            <Shirt size={15} style={{ color: 'var(--accent-emerald)' }} /> Lineup, HCP & Outfit Check
-          </h3>
-          <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>Low HCP: {baselineHcp}</span>
-        </div>
-
-        {players.length === 0 && (
-          <div className="rounded-3xl border px-3 py-3" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              No players in this foursome yet. Use the form above to add someone.
-            </p>
-          </div>
-        )}
-
-        {players.map((p) => {
-          const playingStrokes = Math.max(0, (Number(p.hcp) || 0) - baselineHcp);
-          const netScore = p.score - playingStrokes;
-          return (
-            <div
-              key={p.id}
-              className="p-3 rounded-xl border flex items-center justify-between gap-2"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-sm flex items-center gap-2 flex-wrap">
-                  <span>{p.name}</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
-                    {p.tee} Tees
-                  </span>
-                  <label className="text-[10px] font-mono flex items-center gap-1 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                    HCP
-                    <input
-                      type="number"
-                      value={p.hcp}
-                      onChange={(e) => updatePlayerHcp(p.id, e.target.value)}
-                      className="w-10 rounded px-1 py-0.5 text-center border text-white bg-black/30"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    />
-                  </label>
-                </div>
-                <div className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>{p.fit}</div>
-                <div className="text-[10px] font-mono mt-0.5 tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
-                  Gross {p.score} • Net {netScore} (-{playingStrokes} strokes)
-                  {p.id === '1' && liveStats ? ` • GIR ${liveStats.girPct}% • FIR ${liveStats.firPct !== null ? `${liveStats.firPct}%` : 'N/A'} • ${liveStats.totalPutts} putts` : ''}
-                </div>
-              </div>
-
-              <button
-                onClick={() => cycleStatus(p.id)}
-                className={`text-xs font-mono font-bold px-3 py-1 rounded-full shrink-0 ${
-                  p.status === 'IN'
-                    ? 'bg-emerald-700/20 text-emerald-500'
-                    : p.status === 'MAYBE'
-                    ? 'bg-amber-500/20 text-amber-500'
-                    : 'bg-red-500/20 text-red-400'
-                }`}
-              >
-                {p.status}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-sm flex items-center gap-1.5">
-            <Trophy size={15} style={{ color: 'var(--text-secondary)' }} /> Skins & 19th-Hole Settlement
-          </h3>
-          <div className="flex items-center gap-2 text-xs">
-            <span style={{ color: 'var(--text-secondary)' }}>$/Skin:</span>
-            <input
-              type="number"
-              value={skinValue}
-              onChange={(e) => setSkinValue(Math.max(1, Number(e.target.value) || 1))}
-              className="w-10 text-right font-mono font-bold rounded px-1.5 py-0.5 border"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between p-2.5 rounded-xl border text-xs" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-          <span className="flex items-center gap-1.5 font-medium">
-            <Receipt size={14} style={{ color: 'var(--accent-emerald)' }} /> 19th-Hole Tab ($ Total)
-          </span>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              value={clubhouseTab}
-              onChange={(e) => setClubhouseTab(Math.max(0, Number(e.target.value) || 0))}
-              className="w-16 text-right font-mono font-bold rounded px-2 py-1 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-            <span className="text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>
-              (${perPlayerTab}/ea)
-            </span>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          {activePlayers.map((p) => {
-            const playingStrokes = Math.max(0, (Number(p.hcp) || 0) - baselineHcp);
-            const netScore = p.score - playingStrokes;
-            const skinNet = p.skins * skinValue * (activeCount - 1) - (totalSkins - p.skins) * skinValue;
-            const totalSettlement = skinNet - perPlayerTab;
-            return (
-              <div key={p.id} className="flex items-center justify-between text-xs p-2.5 rounded-xl border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-                <div>
-                  <div className="font-semibold">{p.name} <span className="font-mono text-[10px] opacity-75">(Net {netScore})</span></div>
-                  <div className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                    Skins: {skinNet >= 0 ? `+$${skinNet}` : `-$${Math.abs(skinNet)}`} - Tab: -${perPlayerTab}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => adjustSkins(p.id, -1)} className="w-6 h-6 rounded border font-bold" style={{ borderColor: 'var(--border-subtle)' }}>-</button>
-                  <span className="font-mono w-10 text-center tabular-nums">{p.skins} sk</span>
-                  <button onClick={() => adjustSkins(p.id, 1)} className="w-6 h-6 rounded border font-bold" style={{ borderColor: 'var(--border-subtle)' }}>+</button>
-                  <span className="font-mono font-bold w-13 text-right tabular-nums" style={{ color: totalSettlement >= 0 ? 'var(--accent-emerald)' : '#B91C1C' }}>
-                    {totalSettlement >= 0 ? `+$${totalSettlement}` : `-$${Math.abs(totalSettlement)}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--accent-emerald)' }}>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent-emerald)' }}>
-            <Award size={15} /> Post-Round Recap Card
-          </span>
-          <span className="text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>GROSS + NET + STATS</span>
-        </div>
-        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-          Copy a clean summary of today&apos;s handicaps, gross/net scores, GIR%, FIR%, putts, skins, and 19th-hole split to drop straight into your foursome group chat.
-        </p>
-        <button
-          type="button"
-          onClick={shareRecapCard}
-          className="w-full min-h-[44px] py-2.5 rounded-xl font-semibold text-xs text-white flex items-center justify-center gap-1.5"
-          style={{ backgroundColor: 'var(--accent-emerald)' }}
-        >
-          {recapCopied ? <><Check size={14} /> Recap Copied to Clipboard</> : <><Share2 size={14} /> Copy Round Recap for Group Chat</>}
+    <div className="space-y-3 pb-4 text-white">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={useGps} className="min-h-[44px] rounded-full border border-[#10B981] px-3 text-xs font-semibold text-[#10B981]">
+          Use My GPS (Nearby Courses)
         </button>
       </div>
+      <CourseSearchField
+        selected={course}
+        onSelect={setCourse}
+        placeholder="Search any golf course worldwide..."
+      />
+      {course ? (
+        <p className="text-sm tabular-nums text-white/70">
+          {[course.city, course.state].filter(Boolean).join(', ') || 'Location pending'}
+          {Number.isFinite(courseMiles) ? ` · ${courseMiles.toFixed(1)} mi` : ''}
+        </p>
+      ) : (
+        <p className="text-sm text-white/60">{gpsNote || 'Search above to lock one course.'}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {bounds ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setMatchHandicap(true)}
+              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold tabular-nums ${matchHandicap ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#131715] text-white'}`}
+            >
+              Matching ±15% • {formatIndex(bounds.min)}–{formatIndex(bounds.max)} Index
+            </button>
+            <button
+              type="button"
+              onClick={() => setMatchHandicap(false)}
+              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${!matchHandicap ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#131715] text-white'}`}
+            >
+              All Handicaps
+            </button>
+          </>
+        ) : null}
+        <div className="flex overflow-hidden rounded-full border border-white/10 bg-[#131715]" role="group" aria-label="Foursome division">
+          {FOURS_DIVISIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => chooseDivision(item.id)}
+              className={`min-h-[44px] px-3 text-xs font-semibold ${division === item.id ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex border-b border-white/10" role="tablist">
+        {panels.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={panel === id}
+            onClick={() => setPanel(id)}
+            className={`min-h-[44px] flex-1 px-1 text-[11px] font-semibold ${panel === id ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {notice ? <p className="rounded-3xl border border-white/10 bg-[#131715] px-4 py-3 text-sm">{notice}</p> : null}
+      {postedCode ? <p className="text-sm font-semibold tabular-nums text-[#D4AF37]">Seat code {postedCode}</p> : null}
+      {panel === 'deck' ? (
+        <FoursomeSwipeDeck
+          cards={visible.map((row) => ({
+            ...row,
+            teeTime: row.tee_time,
+            spotsTotal: row.spotsTotal,
+            spotsFilled: row.spotsFilled,
+          }))}
+          matchActive={Boolean(bounds) && matchHandicap}
+          joined={joined}
+          onJoin={joinLobby}
+          onPass={(card) => setPassed((current) => new Set(current).add(String(card.id)))}
+          onLaunch={launch}
+        />
+      ) : null}
+      {panel === 'lobbies' ? (
+        <div className="space-y-3">
+          <form onSubmit={postRound} className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
+            <p className="text-sm font-semibold">Post Open Round</p>
+            <label className="block text-xs text-white/60">
+              Tee time
+              <input type="datetime-local" required value={teeTime} onChange={(event) => setTeeTime(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
+            </label>
+            <div>
+              <p className="text-xs text-white/60">Foursome Division</p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {FOURS_DIVISIONS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setPostDivision(item.id)}
+                    className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${postDivision === item.id ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="flex min-h-[44px] items-center gap-2 text-sm">
+              <input type="checkbox" checked={postMatch} onChange={(event) => setPostMatch(event.target.checked)} />
+              Match Within ±15% Handicap
+            </label>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Post open foursome</button>
+          </form>
+          <form onSubmit={joinByCode} className="space-y-2 rounded-3xl border border-white/10 bg-[#131715] p-4">
+            <label className="block text-xs text-white/60" htmlFor="friend-seat">Friend&apos;s seat code</label>
+            <input id="friend-seat" value={seatInput} onChange={(event) => setSeatInput(event.target.value)} placeholder="TURN-XXXXXX" className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
+            <button type="submit" className="min-h-[44px] w-full rounded-full border border-[#10B981] text-sm font-semibold text-[#10B981]">Join with code</button>
+          </form>
+          {mine.length === 0 ? <p className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">No lobbies yet.</p> : mine.map((row) => (
+            <article key={row.id} className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+              <h2 className="font-semibold">{row.courseName}</h2>
+              <p className="text-sm tabular-nums text-white/70">{divisionLabel(row.division)} · {row.seat_code}</p>
+              <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Launch into Round</button>
+            </article>
+          ))}
+        </div>
+      ) : null}
+      {panel === 'activity' ? (
+        <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} />
+      ) : null}
+    </div>
+  );
+}
+
+function ActivityList({ userHandicap, matchHandicap, division }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let next = [];
+      try {
+        const { data, error } = await supabase.from('social_activity').select('*').limit(30);
+        if (!error && Array.isArray(data)) next = data;
+      } catch {
+        next = [];
+      }
+      if (!next.length) {
+        try {
+          const scores = JSON.parse(localStorage.getItem('the-turn-scores-v2') || '{}');
+          next = Object.keys(scores || {}).map((id) => ({ id, course_name: 'Saved round', division: '' }));
+        } catch {
+          next = [];
+        }
+      }
+      if (!cancelled) setRows(next);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const visible = filterFoursomes(rows.map((row) => ({
+    ...row,
+    courseName: row.course_name || row.course || 'Round',
+    division: row.division || row.foursome_division || '',
+    handicap: row.handicap ?? row.handicap_index ?? row.current_handicap,
+  })), {
+    userHandicap,
+    matchHandicap,
+    division,
+    course: null,
+    origin: null,
+  });
+  if (!visible.length) {
+    return <p className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">No matching activity yet.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {visible.map((row) => (
+        <article key={row.id} className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm">
+          <p className="font-semibold">{row.courseName}</p>
+          <p className="tabular-nums text-white/70">{divisionLabel(row.division)}</p>
+        </article>
+      ))}
     </div>
   );
 }
