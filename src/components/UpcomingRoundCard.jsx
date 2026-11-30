@@ -10,6 +10,7 @@ import {
   saveLockedFit,
   saveUpcomingRound,
 } from '../utils/upcomingRound';
+import CourseAddressLine from './CourseAddressLine';
 
 function modeLabel(mode) {
   return mode === 'hard' ? 'Stay-On' : 'Quick-Shed';
@@ -92,7 +93,7 @@ export default function UpcomingRoundCard() {
         <>
           <div>
             <p className="text-sm font-semibold">{round.courseName}</p>
-            <p className="text-xs text-muted">{[round.city, round.state].filter(Boolean).join(', ')}</p>
+            <CourseAddressLine course={{ ...round, name: round.courseName }} className="mt-1" />
             <p className="text-sm tabular-nums text-muted">{round.teeDate} · {round.teeTime}</p>
             <p className="text-sm tabular-nums text-muted">
               {forecastReady

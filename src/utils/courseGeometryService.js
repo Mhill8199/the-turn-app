@@ -1271,7 +1271,11 @@ export function coursePlace(course) {
 export function formatCourseAddress(course) {
   if (!course || typeof course !== 'object') return '';
   const place = coursePlace(course);
-  const cityState = [place.city, place.state].filter(Boolean).join(', ');
+  const cityName = place.city;
+  const stateName = place.state;
+  const cityState = cityName && stateName && cityName.toLowerCase().includes(stateName.toLowerCase())
+    ? cityName
+    : [cityName, stateName].filter(Boolean).join(', ');
   if (place.street) {
     const tail = [cityState, place.postal].filter(Boolean).join(' ');
     return tail ? `${place.street}, ${tail}` : place.street;

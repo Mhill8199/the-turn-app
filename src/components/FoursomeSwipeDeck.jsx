@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import VerificationBadge from './VerificationBadge';
+import CourseAddressLine from './CourseAddressLine';
 import { divisionLabel, formatIndex } from '../utils/matchmaking';
 
 const JOIN_AT = 100;
@@ -50,6 +51,7 @@ export default function FoursomeSwipeDeck({
       <div className="rounded-3xl border border-[#10B981] bg-[#131715] p-5 text-white">
         <p className="text-lg font-bold text-[#10B981]">You&apos;re In!</p>
         <p className="mt-1 text-sm text-white/70">{joined.courseName || 'Foursome'} is on your card.</p>
+        <CourseAddressLine course={{ ...joined, name: joined.courseName }} tone="dark" className="mt-2" />
         <button
           type="button"
           onClick={() => onLaunch?.(joined)}
@@ -106,10 +108,10 @@ export default function FoursomeSwipeDeck({
         PASS
       </div>
       <h2 className="pr-16 text-lg font-semibold">{card.courseName || 'Course name pending'}</h2>
-      <p className="mt-1 text-sm tabular-nums text-white/70">
-        {[card.city, card.state].filter(Boolean).join(', ') || 'Location pending'}
-        {Number.isFinite(Number(card.distanceMiles)) ? ` · ${Number(card.distanceMiles).toFixed(1)} mi` : ''}
-      </p>
+      <CourseAddressLine course={{ ...card, name: card.courseName }} tone="dark" className="mt-2" />
+      {Number.isFinite(Number(card.distanceMiles)) ? (
+        <p className="mt-1 text-sm tabular-nums text-white/70">{Number(card.distanceMiles).toFixed(1)} mi</p>
+      ) : null}
       <p className="mt-1 text-sm tabular-nums text-white/80">{card.teeTime || 'Tee time pending'}</p>
       <p className="mt-2 text-sm font-semibold tabular-nums text-[#10B981]">
         {openSpots} of {card.spotsTotal || 4} Spots Open

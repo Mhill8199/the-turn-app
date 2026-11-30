@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
-import { searchGolfCourses } from '../utils/courseGeometryService';
+import { formatCourseAddress, searchGolfCourses } from '../utils/courseGeometryService';
+import CourseAddressLine from './CourseAddressLine';
 import { sortByDistance } from '../utils/globalCourseCatalog';
 import { isSavedHome, saveHomeCourse, useHomeCourse } from '../utils/homeCourse';
 
@@ -133,9 +134,11 @@ export default function CourseSearchField({
           ) : results.map((course, index) => {
             const homeRow = isSavedHome(course, home);
             const place = courseCityState(course) || 'Location pending';
+            const mailing = formatCourseAddress(course);
             const distance = distanceLabel(course);
             return (
-              <div key={courseKey(course, index)} className="flex items-center gap-2 rounded-2xl px-2 py-1">
+              <div key={courseKey(course, index)} className="rounded-2xl px-2 py-1">
+                <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -152,7 +155,7 @@ export default function CourseSearchField({
                 >
                   <span className="block truncate text-sm font-semibold text-ink">{course.name}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
-                    <span>{place}</span>
+                    {place && place !== mailing ? <span>{place}</span> : null}
                     {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
                     {distance ? (
                       <span className="rounded-full bg-turn/15 px-2 py-0.5 font-semibold text-turn">{distance}</span>
@@ -176,6 +179,8 @@ export default function CourseSearchField({
                 >
                   Play
                 </button>
+                </div>
+                <CourseAddressLine course={course} className="mt-1" />
               </div>
             );
           })}

@@ -202,7 +202,11 @@ function usableStreet(street: string, city: string, state: string): string {
 
 function formatMailingAddress(street: string, city: string, state: string, postalCode: string): string {
   const road = usableStreet(street, city, state);
-  const cityState = [city.trim(), abbreviateState(state)].filter((part) => part && !blankPlace(part)).join(', ');
+  const cityName = city.trim();
+  const stateName = abbreviateState(state);
+  const cityState = cityName && stateName && cityName.toLowerCase().includes(stateName.toLowerCase())
+    ? cityName
+    : [cityName, stateName].filter((part) => part && !blankPlace(part)).join(', ');
   if (!road) return cityState;
   const tail = [cityState, postalCode.trim()].filter(Boolean).join(' ');
   return tail ? `${road}, ${tail}` : road;

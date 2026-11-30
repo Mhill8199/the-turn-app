@@ -263,6 +263,10 @@ function courseFromUpcoming(round) {
     name: round.courseName,
     city: round.city || '',
     state: round.state || '',
+    street: round.street || round.streetAddress || '',
+    streetAddress: round.streetAddress || round.street || '',
+    postalCode: round.postalCode || round.zip || '',
+    fullAddress: round.fullAddress || '',
     lat: round.lat,
     lon: round.lng ?? round.lon,
   };
@@ -281,6 +285,10 @@ function courseFromLobby(row) {
     name,
     city: row.city || '',
     state: row.state || '',
+    street: row.street || row.streetAddress || '',
+    streetAddress: row.streetAddress || row.street || '',
+    postalCode: row.postalCode || row.zip || '',
+    fullAddress: row.fullAddress || '',
     lat,
     lon,
   };

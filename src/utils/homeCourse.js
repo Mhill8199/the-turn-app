@@ -20,6 +20,10 @@ export function normalizeHomeCourse(course) {
     name,
     city: String(course.city || course.home_course_city || '').trim(),
     state: String(course.state || course.home_course_state || '').trim(),
+    street: String(course.street || course.streetAddress || '').trim(),
+    streetAddress: String(course.streetAddress || course.street || '').trim(),
+    postalCode: String(course.postalCode || course.postal || course.zip || '').trim(),
+    fullAddress: String(course.fullAddress || '').trim(),
     lat,
     lon,
   };
@@ -91,6 +95,10 @@ export function saveHomeCourse(course) {
     name: course?.name,
     city: course?.city || '',
     state: course?.state || '',
+    street: course?.street || course?.streetAddress || '',
+    streetAddress: course?.streetAddress || course?.street || '',
+    postalCode: course?.postalCode || course?.postal || course?.zip || '',
+    fullAddress: course?.fullAddress || '',
     lat: course?.lat,
     lon: course?.lon,
   });

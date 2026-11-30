@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, LocateFixed, X } from 'lucide-react';
-import CourseSearchField, { MultiCoursePill, isMultiCourseFacility } from './CourseSearchField';
-import { fetchCoursesNear, placeLabel } from '../utils/globalCourseCatalog';
-import { hydrateGolfCourse } from '../utils/courseGeometryService';
+import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from './CourseSearchField';
+import CourseAddressLine from './CourseAddressLine';
+import { fetchCoursesNear } from '../utils/globalCourseCatalog';
+import { attachCourseAddresses, formatCourseAddress, hydrateGolfCourse } from '../utils/courseGeometryService';
 
 const EM = '\u2014';
 
@@ -145,10 +146,11 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
         fetchCoursesNear(lat, lon)
+          .then((rows) => attachCourseAddresses(Array.isArray(rows) ? rows : []))
           .then((rows) => {
             if (cancelled) return;
             const list = Array.isArray(rows) ? rows.filter((row) => row?.name).slice(0, 12) : [];
-            setNearby(list);
+            setNearby([...list]);
             setNearbyStatus(list.length ? '' : 'No nearby courses yet. Search by name.');
           })
           .catch(() => {
@@ -199,7 +201,17 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
   const chosen = tees.find((tee) => tee.id === teeId) || null;
   const city = course?.city || place?.city || '';
   const state = course?.state || place?.state || '';
-  const cityState = placeLabel({ city, state }) || 'City and state pending';
+  const selectedCourse = {
+    ...course,
+    ...place,
+    city,
+    state,
+    street: place?.street || course?.street || course?.streetAddress || '',
+    streetAddress: place?.streetAddress || course?.streetAddress || place?.street || course?.street || '',
+    postalCode: place?.postalCode || course?.postalCode || course?.zip || '',
+    fullAddress: place?.fullAddress || course?.fullAddress || '',
+  };
+  const cityState = courseCityState(selectedCourse);
 
   const teeOff = () => {
     if (!course?.name || !chosen) return;
@@ -211,6 +223,10 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
       golf_intel_id: place?.golf_intel_id || course.golf_intel_id || place?.publicId || course.publicId || '',
       city: city || course.city || '',
       state: state || course.state || '',
+      street: selectedCourse.street || '',
+      streetAddress: selectedCourse.streetAddress || '',
+      postalCode: selectedCourse.postalCode || '',
+      fullAddress: selectedCourse.fullAddress || formatCourseAddress(selectedCourse),
       lat: lat ?? course.lat,
       lon: lon ?? course.lon,
       teeId: chosen.id,
@@ -252,31 +268,38 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
           <div className="space-y-2">
             {nearby.map((row, index) => {
               const selected = course && (course.id === row.id || (course.publicId && course.publicId === row.publicId) || course.name === row.name);
-              const where = placeLabel(row) || 'City and state pending';
+              const where = courseCityState(row);
+              const mailing = formatCourseAddress(row);
               return (
-                <button
+                <div
                   key={courseKey(row, index)}
-                  type="button"
-                  onClick={() => setCourse(row)}
-                  className={`min-h-[44px] w-full rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-turn bg-turn/10' : 'border-line bg-card'}`}
+                  className={`rounded-2xl border px-3 py-2 ${selected ? 'border-turn bg-turn/10' : 'border-line bg-card'}`}
                 >
-                  <span className="block truncate text-sm font-semibold">{row.name}</span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
-                    <span>{where}</span>
-                    {isMultiCourseFacility(row) ? <MultiCoursePill /> : null}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setCourse(row)}
+                    className="min-h-[44px] w-full text-left active:scale-[0.98]"
+                  >
+                    <span className="block truncate text-sm font-semibold">{row.name}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                      {where && where !== mailing ? <span>{where}</span> : null}
+                      {isMultiCourseFacility(row) ? <MultiCoursePill /> : null}
+                    </span>
+                  </button>
+                  <CourseAddressLine course={row} className="mt-1" />
+                </div>
               );
             })}
           </div>
           {course?.name ? (
-            <p className="text-sm text-muted">
+            <div className="text-sm text-muted">
               <span className="font-semibold text-ink">{course.name}</span>
+              <CourseAddressLine course={selectedCourse} className="mt-1" />
               <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
-                <span>{cityState}</span>
+                {cityState && cityState !== formatCourseAddress(selectedCourse) ? <span>{cityState}</span> : null}
                 {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
               </span>
-            </p>
+            </div>
           ) : null}
         </section>
 

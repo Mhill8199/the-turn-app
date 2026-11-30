@@ -43,7 +43,8 @@ import {
 } from '../utils/globalCourseCatalog';
 import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
 import { placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
-import { courseGeometryTarget, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
+import { attachCourseAddresses, courseGeometryTarget, formatCourseAddress, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
+import CourseAddressLine from '../components/CourseAddressLine';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
 import { persistPostRound } from '../components/PostRoundAnalyticsAndTrophies';
@@ -308,26 +309,30 @@ function rowsNotAlreadyShown(base, extra) {
 
 function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
   const place = explicitPlace(course);
+  const mailing = formatCourseAddress(course);
   const holes = displayHoleCount(course);
   const distance = courseDistancePill(course, origin, distanceUnit);
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(course)}
-      className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-3 hover:bg-elevated"
-    >
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold truncate text-ink">{course.name}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
-          {place ? <span className="truncate">{place}</span> : null}
-          {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+    <div className="w-full px-3 py-2 text-left hover:bg-elevated">
+      <button
+        type="button"
+        onClick={() => onSelect(course)}
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold truncate text-ink">{course.name}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+            {place && place !== mailing ? <span className="truncate">{place}</span> : null}
+            {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+          </span>
         </span>
-      </span>
-      <span className="shrink-0 text-right">
-        {distance ? <span className="block text-xs tabular-nums text-turn">{distance}</span> : null}
-        {holes != null ? <span className="block text-[10px] tabular-nums text-muted">{holes} holes</span> : null}
-      </span>
-    </button>
+        <span className="shrink-0 text-right">
+          {distance ? <span className="block text-xs tabular-nums text-turn">{distance}</span> : null}
+          {holes != null ? <span className="block text-[10px] tabular-nums text-muted">{holes} holes</span> : null}
+        </span>
+      </button>
+      <CourseAddressLine course={course} className="mt-1" />
+    </div>
   );
 }
 
@@ -517,7 +522,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         }
         try {
           const nearby = await fetchCoursesNear(lat, lon);
-          setNearbyCourses(Array.isArray(nearby) ? nearby : []);
+          const addressed = await attachCourseAddresses(Array.isArray(nearby) ? nearby : []);
+          setNearbyCourses([...(addressed || [])]);
           setGpsStatus(
             nearby?.length
               ? `GPS locked. ${nearby.length} courses within about 30 miles.`
@@ -958,6 +964,10 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       name: playable.name,
       city: playable.city || '',
       state: playable.state || '',
+      street: playable.street || playable.streetAddress || '',
+      streetAddress: playable.streetAddress || playable.street || '',
+      postalCode: playable.postalCode || playable.zip || '',
+      fullAddress: playable.fullAddress || '',
       lat: playable.lat,
       lon: playable.lon,
       coordinates: playable.coordinates,
@@ -1886,10 +1896,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           >
             <span className="block text-sm font-bold text-ink truncate">{activeCourse.name}</span>
             <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
-              <span className="truncate tabular-nums">{[explicitPlace(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}</span>
+              <span className="truncate tabular-nums">{[
+                explicitPlace(activeCourse) !== formatCourseAddress(activeCourse) ? explicitPlace(activeCourse) : '',
+                courseDistanceLabel(activeCourse, gpsOrigin, formatDistance),
+              ].filter(Boolean).join(' · ') || 'Choose a course'}</span>
               {isMultiCourseFacility(activeCourse) ? <MultiCoursePill /> : null}
             </span>
           </button>
+          <CourseAddressLine course={activeCourse} className="mt-1" />
 
           {pickerOpen && (
             <div className="rounded-2xl border border-turn/70 bg-canvas/95 backdrop-blur-md shadow-xl overflow-hidden">

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from './CourseSearchField';
+import CourseAddressLine from './CourseAddressLine';
+import { formatCourseAddress } from '../utils/courseGeometryService';
 import { useAuth } from '../context/AuthContext';
 import { randomizeFit } from '../utils/fitRandomizer';
 import {
@@ -83,6 +85,10 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
         courseName: course.name,
         city: course.city || '',
         state: course.state || '',
+        street: course.street || course.streetAddress || '',
+        streetAddress: course.streetAddress || course.street || '',
+        postalCode: course.postalCode || course.zip || '',
+        fullAddress: course.fullAddress || formatCourseAddress(course),
         lat,
         lng,
         teeDate,
@@ -114,10 +120,15 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
         </div>
         <CourseSearchField selected={course} onSelect={setCourse} placeholder="Select a Golf Course..." />
         {course ? (
-          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
-            <span>{courseCityState(course)}</span>
-            {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
-          </p>
+          <>
+            <CourseAddressLine course={course} />
+            <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+              {courseCityState(course) && courseCityState(course) !== formatCourseAddress(course) ? (
+                <span>{courseCityState(course)}</span>
+              ) : null}
+              {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+            </p>
+          </>
         ) : null}
         <label className="block text-xs text-muted">
           Date

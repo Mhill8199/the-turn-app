@@ -11,6 +11,8 @@ import { FOURS_DIVISIONS, normalizeDivision } from '../utils/matchmaking';
 import { useUnits } from '../utils/distanceUnits';
 import { hasProAccess } from '../utils/entitlements';
 import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
+import CourseAddressLine from '../components/CourseAddressLine';
+import { formatCourseAddress } from '../utils/courseGeometryService';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
 
 const EM = '\u2014';
@@ -409,8 +411,9 @@ export default function AccountSettings({
       <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
         <h2 className="text-sm font-semibold text-turn">Home Course</h2>
         <p className="text-sm text-ink">{homeLabel}</p>
+        <CourseAddressLine course={home} />
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
-          <span>{courseCityState(home)}</span>
+          {courseCityState(home) && courseCityState(home) !== formatCourseAddress(home) ? <span>{courseCityState(home)}</span> : null}
           {isMultiCourseFacility(home) ? <MultiCoursePill /> : null}
         </p>
         <button

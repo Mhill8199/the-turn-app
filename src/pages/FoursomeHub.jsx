@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../components/CourseSearchField';
+import CourseAddressLine from '../components/CourseAddressLine';
+import { formatCourseAddress } from '../utils/courseGeometryService';
 import ScheduleRoundSheet from '../components/ScheduleRoundSheet';
 import FoursomeSwipeDeck from '../components/FoursomeSwipeDeck';
 import { useAuth } from '../context/AuthContext';
@@ -319,6 +321,10 @@ export default function FoursomeHub({ onLaunchRound }) {
       publicId: course?.publicId || course?.golf_intel_id || '',
       city: course?.city || '',
       state: course?.state || '',
+      street: course?.street || course?.streetAddress || '',
+      streetAddress: course?.streetAddress || course?.street || '',
+      postalCode: course?.postalCode || course?.zip || '',
+      fullAddress: course?.fullAddress || formatCourseAddress(course),
       tee_time: teeTime,
       spots_total: 4,
       spots_filled: 1,
@@ -422,13 +428,18 @@ export default function FoursomeHub({ onLaunchRound }) {
         placeholder="Search any golf course worldwide..."
       />
       {course ? (
-        <p className="flex flex-wrap items-center gap-1 text-sm tabular-nums text-muted">
-          <span>
-            {courseCityState(course) || 'Location pending'}
-            {Number.isFinite(courseMiles) ? ` · ${courseMiles.toFixed(1)} mi` : ''}
-          </span>
-          {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
-        </p>
+        <>
+          <CourseAddressLine course={course} />
+          <p className="flex flex-wrap items-center gap-1 text-sm tabular-nums text-muted">
+            <span>
+              {courseCityState(course) && courseCityState(course) !== formatCourseAddress(course)
+                ? courseCityState(course)
+                : ''}
+              {Number.isFinite(courseMiles) ? `${courseCityState(course) && courseCityState(course) !== formatCourseAddress(course) ? ' · ' : ''}${courseMiles.toFixed(1)} mi` : ''}
+            </span>
+            {isMultiCourseFacility(course) ? <MultiCoursePill /> : null}
+          </p>
+        </>
       ) : (
         <p className="text-sm text-muted">{gpsNote || 'Search above to lock one course.'}</p>
       )}
@@ -552,6 +563,7 @@ export default function FoursomeHub({ onLaunchRound }) {
           {mine.length === 0 ? <p className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">No lobbies yet.</p> : mine.map((row) => (
             <article key={row.id} className="rounded-3xl border border-line bg-card p-4">
               <h2 className="font-semibold">{row.courseName}</h2>
+              <CourseAddressLine course={{ ...row, name: row.courseName }} className="mt-1" />
               <p className="text-sm tabular-nums text-muted">{divisionLabel(row.division)} · {row.seat_code}</p>
               <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Launch into Round</button>
             </article>

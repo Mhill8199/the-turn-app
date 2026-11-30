@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacility } from './CourseSearchField';
+import CourseAddressLine from './CourseAddressLine';
+import { formatCourseAddress } from '../utils/courseGeometryService';
 import { useHomeCourse } from '../utils/homeCourse';
 
 export default function RoundStart({ onConfirm }) {
@@ -27,10 +29,13 @@ export default function RoundStart({ onConfirm }) {
           placeholder="Select a Golf Course..."
         />
         {selected?.name ? (
-          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
-            <span>{courseCityState(selected)}</span>
+          <>
+            <CourseAddressLine course={selected} />
+            {courseCityState(selected) && courseCityState(selected) !== formatCourseAddress(selected) ? (
+              <p className="text-xs text-muted">{courseCityState(selected)}</p>
+            ) : null}
             {isMultiCourseFacility(selected) ? <MultiCoursePill /> : null}
-          </p>
+          </>
         ) : null}
         <button
           id="round-course"
