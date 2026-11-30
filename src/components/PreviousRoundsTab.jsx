@@ -149,9 +149,8 @@ function RoundCard({ round, open, onToggle }) {
   );
 }
 
-export default function PreviousRoundsTab({ userId = null }) {
+function useCompletedRounds(userId) {
   const [rounds, setRounds] = useState(() => readLocalCompletedRounds());
-  const [openId, setOpenId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,6 +173,79 @@ export default function PreviousRoundsTab({ userId = null }) {
       window.removeEventListener('storage', refresh);
     };
   }, [userId]);
+
+  return rounds;
+}
+
+function PreviewRow({ round, onOpen }) {
+  const place = [round.city, round.state].filter(Boolean).join(', ');
+  const played = formatPlayed(round.playedAt);
+  const under = round.scoreToPar != null && round.scoreToPar <= 0;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen?.(round.id)}
+      className="min-h-[44px] w-full py-3 text-left active:scale-[0.99]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-base font-semibold">{show(round.courseName)}</div>
+          <div className="mt-0.5 text-xs text-muted">{place || EM}</div>
+          <div className="text-xs tabular-nums text-muted">{played || EM}</div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-2xl font-semibold leading-none tabular-nums">{show(round.gross)}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${under ? 'bg-turn text-[var(--on-accent)]' : 'bg-elevated text-slate-400'}`}>
+            {formatToPar(round.scoreToPar)}
+          </span>
+        </div>
+      </div>
+      {round.achievements?.length ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {round.achievements.map((badge) => (
+            <span key={badge.id} className="rounded-full border border-gold/50 bg-gold/15 px-2 py-1 text-[11px] font-semibold text-gold">
+              {badge.title}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </button>
+  );
+}
+
+export function PreviousRoundsPreview({ userId = null, onOpenRound, onViewAll }) {
+  const rounds = useCompletedRounds(userId);
+  const recent = rounds.slice(0, 2);
+  return (
+    <section className="rounded-3xl border border-line bg-card p-4">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Previous Rounds</div>
+      {recent.length === 0 ? (
+        <p className="mt-2 text-sm leading-relaxed text-ink/75">{EMPTY}</p>
+      ) : (
+        <div className="mt-1 divide-y divide-line">
+          {recent.map((round) => (
+            <PreviewRow key={round.id} round={round} onOpen={onOpenRound} />
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => onViewAll?.()}
+        className="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-line px-3 text-center text-sm font-semibold active:scale-[0.99]"
+      >
+        View All Scorecards & Achievements →
+      </button>
+    </section>
+  );
+}
+
+export default function PreviousRoundsTab({ userId = null, initialOpenId = null }) {
+  const rounds = useCompletedRounds(userId);
+  const [openId, setOpenId] = useState(initialOpenId);
+
+  useEffect(() => {
+    setOpenId(initialOpenId);
+  }, [initialOpenId]);
 
   if (!rounds.length) {
     return <p className="text-sm leading-relaxed text-ink/75">{EMPTY}</p>;

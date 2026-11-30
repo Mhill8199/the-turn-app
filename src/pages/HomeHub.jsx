@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Play, Settings, Trophy } from 'lucide-react';
-import PreviousRoundsTab from '../components/PreviousRoundsTab';
+import PreviousRoundsTab, { PreviousRoundsPreview } from '../components/PreviousRoundsTab';
 import RoundSetupModal from '../components/RoundSetupModal';
 import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { COMPLETED_ROUNDS_EVENT, loadCompletedRounds, readLocalCompletedRounds } from '../utils/completedRounds';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
 import { UPCOMING_EVENT, readUpcomingRound } from '../utils/upcomingRound';
 import { formatHandicapGoal } from '../utils/userProfile';
@@ -297,27 +296,8 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
   const [now, setNow] = useState(() => Date.now());
   const [setupOpen, setSetupOpen] = useState(false);
   const [roundsOpen, setRoundsOpen] = useState(false);
-  const [playerView, setPlayerView] = useState('overview');
-  const [completedCount, setCompletedCount] = useState(() => readLocalCompletedRounds().length);
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = () => {
-      setCompletedCount(readLocalCompletedRounds().length);
-      loadCompletedRounds(user?.id)
-        .then((rounds) => {
-          if (!cancelled) setCompletedCount(Array.isArray(rounds) ? rounds.length : 0);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    window.addEventListener(COMPLETED_ROUNDS_EVENT, refresh);
-    window.addEventListener('storage', refresh);
-    return () => {
-      cancelled = true;
-      window.removeEventListener(COMPLETED_ROUNDS_EVENT, refresh);
-      window.removeEventListener('storage', refresh);
-    };
-  }, [user?.id]);
+  const [previousOpen, setPreviousOpen] = useState(false);
+  const [openRoundId, setOpenRoundId] = useState(null);
   useEffect(() => {
     const sync = () => setUpcomingRound(readUpcomingRound());
     window.addEventListener(UPCOMING_EVENT, sync);
@@ -427,32 +407,26 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
     return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1);
   };
 
+  if (previousOpen) {
+    return (
+      <div className="space-y-3 pb-4 text-ink">
+        <button
+          type="button"
+          onClick={() => {
+            setPreviousOpen(false);
+            setOpenRoundId(null);
+          }}
+          className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn"
+        >
+          ← Player
+        </button>
+        <PreviousRoundsTab userId={user?.id || null} initialOpenId={openRoundId} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3 pb-4 text-ink">
-      <div className="flex rounded-full bg-card p-1" role="tablist" aria-label="Player">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={playerView === 'overview'}
-          onClick={() => setPlayerView('overview')}
-          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'overview' ? 'bg-turn text-[var(--on-accent)]' : 'text-muted'}`}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={playerView === 'previous'}
-          onClick={() => setPlayerView('previous')}
-          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'previous' ? 'bg-turn text-[var(--on-accent)]' : 'text-muted'}`}
-        >
-          Previous Rounds <span className="tabular-nums">{completedCount}</span>
-        </button>
-      </div>
-      {playerView === 'previous' ? (
-        <PreviousRoundsTab userId={user?.id || null} />
-      ) : (
-      <>
       <header className="flex items-start justify-between gap-3">
         <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight">{displayNameOf(user, profile)}</h1>
         <button
@@ -668,6 +642,18 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         )}
       </section>
 
+      <PreviousRoundsPreview
+        userId={user?.id || null}
+        onOpenRound={(roundId) => {
+          setOpenRoundId(roundId);
+          setPreviousOpen(true);
+        }}
+        onViewAll={() => {
+          setOpenRoundId(null);
+          setPreviousOpen(true);
+        }}
+      />
+
       <footer className="pt-1">
         <VeteranOwnedBadge />
       </footer>
@@ -680,8 +666,6 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           onStartRound?.({ ...course, launchLive: true });
         }}
       />
-      </>
-      )}
     </div>
   );
 }
