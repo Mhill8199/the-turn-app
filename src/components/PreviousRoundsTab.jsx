@@ -24,10 +24,10 @@ function formatToPar(value) {
 }
 
 function placeLine(round) {
-  const city = String(round.city || '').trim();
+  const cityRaw = String(round.city || '').trim();
   const state = String(round.state || '').trim();
-  if (city && state) return `${city}, ${state}`;
-  return city || state || null;
+  const city = /^location pending$/i.test(cityRaw) ? '' : cityRaw;
+  return [city, state].filter(Boolean).join(', ') || null;
 }
 
 function sumIfComplete(holes, field) {
@@ -47,10 +47,10 @@ function scoreTone(hole) {
 function ScoreCell({ hole }) {
   const tone = scoreTone(hole);
   if (tone === 'eagle') {
-    return <span className="inline-flex min-w-6 justify-center rounded-md bg-[#D4AF37]/20 px-1 text-[#D4AF37]">{show(hole.score)}</span>;
+    return <span className="inline-flex min-w-6 justify-center rounded-md bg-gold/20 px-1 text-gold">{show(hole.score)}</span>;
   }
   if (tone === 'birdie') {
-    return <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#10B981] text-[#10B981]">{hole.score}</span>;
+    return <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-turn text-turn">{hole.score}</span>;
   }
   if (tone === 'bogey') {
     return <span className="text-slate-500">{show(hole.score)}</span>;
@@ -70,8 +70,8 @@ function HoleTable({ title, holes, summaryOnly = false }) {
   const rows = summaryOnly ? [total] : (holes.length ? holes : [blank]);
   return (
     <div className="mt-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-white/55">{title}</div>
-      <div className="mt-1 grid grid-cols-5 gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</div>
+      <div className="mt-1 grid grid-cols-5 gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
         <span>Hole</span>
         <span>Par</span>
         <span>Yds</span>
@@ -101,7 +101,7 @@ function RoundCard({ round, open, onToggle }) {
   const front = (round.holes || []).filter((hole) => hole.number <= 9).sort((a, b) => a.number - b.number);
   const back = (round.holes || []).filter((hole) => hole.number > 9).sort((a, b) => a.number - b.number);
   return (
-    <article className={`rounded-3xl bg-[#131715] ${round.newAchievements ? 'border border-[#D4AF37]/70' : 'border border-white/10'}`}>
+    <article className={`rounded-3xl bg-card ${round.newAchievements ? 'border border-gold/70' : 'border border-line'}`}>
       <button
         type="button"
         onClick={onToggle}
@@ -109,20 +109,20 @@ function RoundCard({ round, open, onToggle }) {
         className="min-h-[44px] w-full rounded-3xl px-4 py-3 text-left active:scale-[0.99]"
       >
         <div className="truncate text-base font-semibold">{show(round.courseName)}</div>
-        <div className="mt-0.5 text-xs text-white/60">
+        <div className="mt-0.5 text-xs text-muted">
           <span>{place || EM}</span>
           <span className="px-1">·</span>
           <span className="tabular-nums">{played || EM}</span>
         </div>
-        <div className="mt-0.5 text-xs text-white/60">{teeLine || EM}</div>
+        <div className="mt-0.5 text-xs text-muted">{teeLine || EM}</div>
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-3xl font-semibold leading-none tabular-nums">{show(round.gross)}</span>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${under ? 'bg-[#10B981] text-[#0B0D0C]' : 'bg-white/10 text-slate-400'}`}>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${under ? 'bg-turn text-[var(--on-accent)]' : 'bg-elevated text-slate-400'}`}>
               {formatToPar(round.scoreToPar)}
             </span>
           </div>
-          <div className="text-right text-xs text-white/70">
+          <div className="text-right text-xs text-muted">
             <div className="tabular-nums">Putts {show(round.putts)}</div>
             <div className="tabular-nums">FIR {round.firPct == null ? EM : `${round.firPct}%`}</div>
             <div className="tabular-nums">GIR {round.girPct == null ? EM : `${round.girPct}%`}</div>
@@ -131,7 +131,7 @@ function RoundCard({ round, open, onToggle }) {
         {round.achievements?.length ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {round.achievements.map((badge) => (
-              <span key={badge.id} className="rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-2 py-1 text-[11px] font-semibold text-[#D4AF37]">
+              <span key={badge.id} className="rounded-full border border-gold/50 bg-gold/15 px-2 py-1 text-[11px] font-semibold text-gold">
                 {badge.title}
               </span>
             ))}
@@ -139,7 +139,7 @@ function RoundCard({ round, open, onToggle }) {
         ) : null}
       </button>
       {open ? (
-        <div className="border-t border-white/10 px-4 pb-4">
+        <div className="border-t border-line px-4 pb-4">
           <HoleTable title="Front 9" holes={front} />
           <HoleTable title="Back 9" holes={back} />
           <HoleTable title="Total" holes={[...front, ...back]} summaryOnly />
@@ -176,7 +176,7 @@ export default function PreviousRoundsTab({ userId = null }) {
   }, [userId]);
 
   if (!rounds.length) {
-    return <p className="text-sm leading-relaxed text-white/75">{EMPTY}</p>;
+    return <p className="text-sm leading-relaxed text-ink/75">{EMPTY}</p>;
   }
 
   return (

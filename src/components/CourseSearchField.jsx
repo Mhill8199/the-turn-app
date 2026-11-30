@@ -83,7 +83,7 @@ export default function CourseSearchField({
   return (
     <div className="relative">
       <div className="relative">
-        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
+        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-turn" />
         <input
           type="text"
           value={query}
@@ -98,18 +98,18 @@ export default function CourseSearchField({
             setOpen(true);
             askGps();
           }}
-          className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
+          className="min-h-[44px] w-full rounded-3xl border border-line bg-card pl-9 pr-3 text-sm text-ink placeholder:text-muted"
         />
       </div>
       {open && query.trim().length >= 2 ? (
-        <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-3xl border border-white/10 bg-[#131715] p-2">
+        <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-3xl border border-line bg-card p-2">
           {searching && results.length === 0 ? (
-            <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm text-white/60">
-              <Loader2 size={14} className="animate-spin text-[#10B981]" /> Searching courses
+            <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm text-muted">
+              <Loader2 size={14} className="animate-spin text-turn" /> Searching courses
             </div>
           ) : null}
           {!searching && results.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-white/60">No courses match that search.</p>
+            <p className="px-2 py-3 text-sm text-muted">No courses match that search.</p>
           ) : results.map((course, index) => {
             const homeRow = isSavedHome(course, home);
             const place = [course.city, course.state].filter(Boolean).join(', ') || 'Location pending';
@@ -130,11 +130,11 @@ export default function CourseSearchField({
                   }}
                   className="min-w-0 flex-1 py-1 text-left"
                 >
-                  <span className="block truncate text-sm font-semibold text-white">{course.name}</span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-white/55">
+                  <span className="block truncate text-sm font-semibold text-ink">{course.name}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
                     <span>{place}</span>
                     {distance ? (
-                      <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[#10B981]">{distance}</span>
+                      <span className="rounded-full bg-turn/15 px-2 py-0.5 font-semibold text-turn">{distance}</span>
                     ) : null}
                   </span>
                 </button>
@@ -144,14 +144,14 @@ export default function CourseSearchField({
                     const saved = saveHomeCourse(course);
                     if (mode === 'select-home') onHomeSaved?.(saved || course);
                   }}
-                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-[#D4AF37]' : 'border border-[#D4AF37] text-[#D4AF37]'}`}
+                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-gold' : 'border border-gold text-gold'}`}
                 >
                   {homeRow ? '★ Home' : 'Set Home'}
                 </button>
                 <button
                   type="button"
                   onClick={() => onPlay?.(course)}
-                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C] active:scale-[0.98]"
+                  className="min-h-[44px] shrink-0 rounded-full bg-turn px-3 text-xs font-semibold text-[var(--on-accent)] active:scale-[0.98]"
                 >
                   Play
                 </button>

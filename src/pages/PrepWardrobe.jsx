@@ -294,16 +294,16 @@ export default function PrepWardrobe({ onOpenPaywall }) {
 
   return (
     <div className="space-y-4 pb-[max(6rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-center justify-between gap-3 rounded-3xl border p-4" style={{ backgroundColor: '#0B0D0C', borderColor: '#D4AF37' }}>
+      <div className="flex items-center justify-between gap-3 rounded-3xl border p-4" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--accent-gold)' }}>
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>Pre-round</div>
-          <div className="text-sm font-semibold text-white">12-minute routine from your logged rounds</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>Pre-round</div>
+          <div className="text-sm font-semibold text-ink">12-minute routine from your logged rounds</div>
         </div>
         <button
           type="button"
           onClick={() => setWarmupOpen(true)}
           className="min-h-[44px] shrink-0 rounded-full px-4 text-sm font-semibold"
-          style={{ color: '#D4AF37', border: '1px solid #D4AF37', backgroundColor: '#0B0D0C' }}
+          style={{ color: 'var(--accent-gold)', border: '1px solid #D4AF37', backgroundColor: 'var(--bg-canvas)' }}
         >
           Round Warm-Up
         </button>
@@ -315,7 +315,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           aria-selected={prepSurface === 'wardrobe'}
           onClick={() => setPrepSurface('wardrobe')}
           className={`min-h-[44px] rounded-xl text-sm font-semibold border ${
-            prepSurface === 'wardrobe' ? 'bg-emerald-700 text-white border-emerald-700' : ''
+            prepSurface === 'wardrobe' ? 'bg-emerald-700 text-ink border-emerald-700' : ''
           }`}
           style={prepSurface !== 'wardrobe' ? { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } : {}}
         >
@@ -327,7 +327,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           aria-selected={prepSurface === 'try-on'}
           onClick={openTryOn}
           className={`min-h-[44px] rounded-xl text-sm font-semibold border ${
-            prepSurface === 'try-on' ? 'bg-emerald-700 text-white border-emerald-700' : ''
+            prepSurface === 'try-on' ? 'bg-emerald-700 text-ink border-emerald-700' : ''
           }`}
           style={prepSurface !== 'try-on' ? { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } : {}}
         >
@@ -363,8 +363,8 @@ export default function PrepWardrobe({ onOpenPaywall }) {
             className="min-h-[44px] py-2.5 px-3 rounded-xl text-left border transition"
             style={
               mode === 'easy'
-                ? { backgroundColor: '#10B981', borderColor: '#10B981', color: '#ffffff' }
-                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: '#10B981' }
+                ? { backgroundColor: 'var(--accent-emerald)', borderColor: 'var(--accent-emerald)', color: '#ffffff' }
+                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--accent-emerald)' }
             }
           >
             <span className="flex items-center gap-1.5 text-xs font-semibold">
@@ -382,8 +382,8 @@ export default function PrepWardrobe({ onOpenPaywall }) {
             className="min-h-[44px] py-2.5 px-3 rounded-xl text-left border transition"
             style={
               mode === 'hard'
-                ? { backgroundColor: '#D4AF37', borderColor: '#D4AF37', color: '#0B0D0C' }
-                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: '#D4AF37' }
+                ? { backgroundColor: 'var(--accent-gold)', borderColor: 'var(--accent-gold)', color: 'var(--on-accent)' }
+                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--accent-gold)' }
             }
           >
             <span className="flex items-center gap-1.5 text-xs font-semibold">
@@ -402,7 +402,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           <button
             onClick={() => handleVisualSwitch('no-pics')}
             className={`flex-1 min-h-[44px] py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-              visualMode === 'no-pics' ? 'bg-emerald-700 text-white shadow-sm' : ''
+              visualMode === 'no-pics' ? 'bg-emerald-700 text-ink shadow-sm' : ''
             }`}
           >
             <Palette size={14} /> Swatches
@@ -410,7 +410,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           <button
             onClick={() => handleVisualSwitch('pics')}
             className={`flex-1 min-h-[44px] py-2 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-              visualMode === 'pics' ? 'bg-emerald-700 text-white shadow-sm' : ''
+              visualMode === 'pics' ? 'bg-emerald-700 text-ink shadow-sm' : ''
             }`}
           >
             <Image size={14} /> Photos {!proAccess && <Lock size={11} className="opacity-75" />}
@@ -427,7 +427,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
                 key={w}
                 onClick={() => { setWeather(w); setLockedIn(false); }}
                 className={`min-h-[44px] px-3 py-1 rounded-full text-xs capitalize border ${
-                  weather === w ? 'bg-emerald-700 text-white border-emerald-700' : ''
+                  weather === w ? 'bg-emerald-700 text-ink border-emerald-700' : ''
                 }`}
                 style={weather !== w ? { borderColor: 'var(--border-subtle)' } : {}}
               >
@@ -445,7 +445,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
                 key={v}
                 onClick={() => { setVibe(v); setLockedIn(false); }}
                 className={`min-h-[44px] px-3 py-1 rounded-full text-xs capitalize border ${
-                  vibe === v ? 'bg-emerald-700 text-white border-emerald-700' : ''
+                  vibe === v ? 'bg-emerald-700 text-ink border-emerald-700' : ''
                 }`}
                 style={vibe !== v ? { borderColor: 'var(--border-subtle)' } : {}}
               >
@@ -461,7 +461,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
       {closetNotice ? (
         <p
           role={/could not|unable|failed/i.test(closetNotice) ? 'alert' : 'status'}
-          className={`rounded-2xl border px-3 py-3 text-sm font-medium ${/could not|unable|failed/i.test(closetNotice) ? 'text-red-300' : 'text-[#10B981]'}`}
+          className={`rounded-2xl border px-3 py-3 text-sm font-medium ${/could not|unable|failed/i.test(closetNotice) ? 'text-red-300' : 'text-turn'}`}
           style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
         >
           {closetNotice}
@@ -517,7 +517,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
         </div>
 
         {lockedIn ? (
-          <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]" role="status">
+          <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-turn px-3 text-sm font-semibold text-[var(--on-accent)]" role="status">
             <Check size={16} /> Fit locked
           </div>
         ) : null}
@@ -526,7 +526,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           <button
             type="button"
             onClick={handleLockOutfit}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold text-white transition active:scale-[0.98]"
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold text-ink transition active:scale-[0.98]"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             {lockedIn ? <><Check size={16} /> Fit Locked & Synced to Crew</> : 'Lock In This Fit'}

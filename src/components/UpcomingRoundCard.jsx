@@ -75,44 +75,45 @@ export default function UpcomingRoundCard() {
   const forecastReady = forecast && forecast.unavailable === false && Number.isFinite(forecast.tempF);
 
   return (
-    <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4 text-white">
+    <section className="space-y-3 rounded-3xl border border-line bg-card p-4 text-ink">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Upcoming Round</h2>
         <button
           type="button"
           onClick={() => setScheduleOpen(true)}
-          className="min-h-[44px] rounded-full border border-[#10B981] px-3 text-xs font-semibold text-[#10B981] active:scale-[0.98]"
+          className="min-h-[44px] rounded-full border border-turn px-3 text-xs font-semibold text-turn active:scale-[0.98]"
         >
           Schedule Future Round
         </button>
       </div>
       {!round ? (
-        <p className="text-sm text-white/70">No upcoming round yet. Schedule a course, date, and tee time.</p>
+        <p className="text-sm text-muted">No upcoming round yet. Schedule a course, date, and tee time.</p>
       ) : (
         <>
           <div>
             <p className="text-sm font-semibold">{round.courseName}</p>
-            <p className="text-sm tabular-nums text-white/70">{round.teeDate} · {round.teeTime}</p>
-            <p className="text-sm tabular-nums text-white/80">
+            <p className="text-xs text-muted">{[round.city, round.state].filter(Boolean).join(', ')}</p>
+            <p className="text-sm tabular-nums text-muted">{round.teeDate} · {round.teeTime}</p>
+            <p className="text-sm tabular-nums text-muted">
               {forecastReady
                 ? `${forecast.tempF}°F · ${forecast.windMph} mph wind · ${modeLabel(round.mode)}`
                 : `Forecast unavailable · ${modeLabel(round.mode)}`}
             </p>
             {forecastReady ? null : (
-              <p className="text-xs text-white/60">
+              <p className="text-xs text-muted">
                 Layering defaulted to {modeLabel(round.mode)} because the forecast was unavailable.
               </p>
             )}
           </div>
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-white/50">Recommended Fit</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Recommended Fit</h3>
             <ul className="mt-2 space-y-2">
               {pieces.map((item) => {
                 const slot = FIT_SLOTS.find((entry) => entry.category === item.category);
                 return (
                   <li key={`${item.category}-${item.id}`} className="flex items-center gap-2 text-sm">
-                    <span className="h-8 w-8 shrink-0 rounded-lg border border-white/10" style={{ backgroundColor: item.hex || '#1B2A4A' }} />
-                    <span className="text-white/50">{slot?.label || item.category}</span>
+                    <span className="h-8 w-8 shrink-0 rounded-lg border border-line" style={{ backgroundColor: item.hex || '#1B2A4A' }} />
+                    <span className="text-muted">{slot?.label || item.category}</span>
                     <span className="min-w-0 truncate">{item.name}</span>
                   </li>
                 );
@@ -120,7 +121,7 @@ export default function UpcomingRoundCard() {
             </ul>
           </div>
           {round.locked ? (
-            <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C]" role="status">
+            <div className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-turn px-3 text-sm font-semibold text-[var(--on-accent)]" role="status">
               <Check size={16} /> Fit locked
             </div>
           ) : null}
@@ -130,7 +131,7 @@ export default function UpcomingRoundCard() {
               type="button"
               onClick={lock}
               disabled={busy}
-              className="min-h-[44px] flex-1 rounded-xl bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98] disabled:opacity-60"
+              className="min-h-[44px] flex-1 rounded-xl bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98] disabled:opacity-60"
             >
               Lock In This Fit
             </button>
@@ -138,7 +139,7 @@ export default function UpcomingRoundCard() {
               type="button"
               onClick={shuffle}
               disabled={busy}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-semibold active:scale-[0.98] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-semibold active:scale-[0.98] disabled:opacity-60"
             >
               <RefreshCw size={16} /> Shuffle
             </button>

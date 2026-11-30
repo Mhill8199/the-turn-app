@@ -222,7 +222,7 @@ export default function StockBag({ clubs, setClubs }) {
                 type="button"
                 onClick={() => setTurfCondition(t.id)}
                 className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
-                  turfCondition === t.id ? 'bg-emerald-700 text-white border-emerald-700' : ''
+                  turfCondition === t.id ? 'bg-emerald-700 text-ink border-emerald-700' : ''
                 }`}
                 style={turfCondition !== t.id ? { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } : {}}
               >
@@ -320,7 +320,7 @@ export default function StockBag({ clubs, setClubs }) {
           />
           <button
             type="submit"
-            className="col-span-2 rounded-xl text-xs font-semibold text-white flex items-center justify-center"
+            className="col-span-2 rounded-xl text-xs font-semibold text-ink flex items-center justify-center"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             <Plus size={15} />

@@ -397,9 +397,9 @@ export default function FoursomeHub({ onLaunchRound }) {
   ];
 
   return (
-    <div className="space-y-3 pb-4 text-white">
+    <div className="space-y-3 pb-4 text-ink">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={useGps} className="min-h-[44px] rounded-full border border-[#10B981] px-3 text-xs font-semibold text-[#10B981]">
+        <button type="button" onClick={useGps} className="min-h-[44px] rounded-full border border-turn px-3 text-xs font-semibold text-turn">
           Use My GPS (Nearby Courses)
         </button>
       </div>
@@ -409,12 +409,12 @@ export default function FoursomeHub({ onLaunchRound }) {
         placeholder="Search any golf course worldwide..."
       />
       {course ? (
-        <p className="text-sm tabular-nums text-white/70">
+        <p className="text-sm tabular-nums text-muted">
           {[course.city, course.state].filter(Boolean).join(', ') || 'Location pending'}
           {Number.isFinite(courseMiles) ? ` · ${courseMiles.toFixed(1)} mi` : ''}
         </p>
       ) : (
-        <p className="text-sm text-white/60">{gpsNote || 'Search above to lock one course.'}</p>
+        <p className="text-sm text-muted">{gpsNote || 'Search above to lock one course.'}</p>
       )}
       <div className="flex flex-wrap gap-2">
         {bounds ? (
@@ -422,33 +422,33 @@ export default function FoursomeHub({ onLaunchRound }) {
             <button
               type="button"
               onClick={() => setMatchHandicap(true)}
-              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold tabular-nums ${matchHandicap ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#131715] text-white'}`}
+              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold tabular-nums ${matchHandicap ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-card text-ink'}`}
             >
               Matching ±15% • {formatIndex(bounds.min)}–{formatIndex(bounds.max)} Index
             </button>
             <button
               type="button"
               onClick={() => setMatchHandicap(false)}
-              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${!matchHandicap ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#131715] text-white'}`}
+              className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${!matchHandicap ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-card text-ink'}`}
             >
               All Handicaps
             </button>
           </>
         ) : null}
-        <div className="flex overflow-hidden rounded-full border border-white/10 bg-[#131715]" role="group" aria-label="Foursome division">
+        <div className="flex overflow-hidden rounded-full border border-line bg-card" role="group" aria-label="Foursome division">
           {FOURS_DIVISIONS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => chooseDivision(item.id)}
-              className={`min-h-[44px] px-3 text-xs font-semibold ${division === item.id ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white'}`}
+              className={`min-h-[44px] px-3 text-xs font-semibold ${division === item.id ? 'bg-turn text-[var(--on-accent)]' : 'text-ink'}`}
             >
               {item.label}
             </button>
           ))}
         </div>
       </div>
-      <div className="flex border-b border-white/10" role="tablist">
+      <div className="flex border-b border-line" role="tablist">
         {panels.map(([id, label]) => (
           <button
             key={id}
@@ -456,14 +456,14 @@ export default function FoursomeHub({ onLaunchRound }) {
             role="tab"
             aria-selected={panel === id}
             onClick={() => setPanel(id)}
-            className={`min-h-[44px] flex-1 px-1 text-[11px] font-semibold ${panel === id ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+            className={`min-h-[44px] flex-1 px-1 text-[11px] font-semibold ${panel === id ? 'text-ink shadow-[inset_0_-2px_0_#10B981]' : 'text-muted'}`}
           >
             {label}
           </button>
         ))}
       </div>
-      {notice ? <p className="rounded-3xl border border-white/10 bg-[#131715] px-4 py-3 text-sm">{notice}</p> : null}
-      {postedCode ? <p className="text-sm font-semibold tabular-nums text-[#D4AF37]">Seat code {postedCode}</p> : null}
+      {notice ? <p className="rounded-3xl border border-line bg-card px-4 py-3 text-sm">{notice}</p> : null}
+      {postedCode ? <p className="text-sm font-semibold tabular-nums text-gold">Seat code {postedCode}</p> : null}
       {panel === 'deck' ? (
         <FoursomeSwipeDeck
           cards={visible.map((row) => ({
@@ -481,21 +481,21 @@ export default function FoursomeHub({ onLaunchRound }) {
       ) : null}
       {panel === 'lobbies' ? (
         <div className="space-y-3">
-          <form onSubmit={postRound} className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
+          <form onSubmit={postRound} className="space-y-3 rounded-3xl border border-line bg-card p-4">
             <p className="text-sm font-semibold">Post Open Round</p>
-            <label className="block text-xs text-white/60">
+            <label className="block text-xs text-muted">
               Tee time
-              <input type="datetime-local" required value={teeTime} onChange={(event) => setTeeTime(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
+              <input type="datetime-local" required value={teeTime} onChange={(event) => setTeeTime(event.target.value)} className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums" />
             </label>
             <div>
-              <p className="text-xs text-white/60">Foursome Division</p>
+              <p className="text-xs text-muted">Foursome Division</p>
               <div className="mt-1 flex flex-wrap gap-2">
                 {FOURS_DIVISIONS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => setPostDivision(item.id)}
-                    className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${postDivision === item.id ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+                    className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${postDivision === item.id ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
                   >
                     {item.label}
                   </button>
@@ -506,19 +506,19 @@ export default function FoursomeHub({ onLaunchRound }) {
               <input type="checkbox" checked={postMatch} onChange={(event) => setPostMatch(event.target.checked)} />
               Match Within ±15% Handicap
             </label>
-            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Post open foursome</button>
-            <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-[44px] w-full rounded-full border border-[#10B981] text-sm font-semibold text-[#10B981] active:scale-[0.98]">Schedule Future Round</button>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Post open foursome</button>
+            <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-[44px] w-full rounded-full border border-turn text-sm font-semibold text-turn active:scale-[0.98]">Schedule Future Round</button>
           </form>
-          <form onSubmit={joinByCode} className="space-y-2 rounded-3xl border border-white/10 bg-[#131715] p-4">
-            <label className="block text-xs text-white/60" htmlFor="friend-seat">Friend&apos;s seat code</label>
-            <input id="friend-seat" value={seatInput} onChange={(event) => setSeatInput(event.target.value)} placeholder="TURN-XXXXXX" className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
-            <button type="submit" className="min-h-[44px] w-full rounded-full border border-[#10B981] text-sm font-semibold text-[#10B981]">Join with code</button>
+          <form onSubmit={joinByCode} className="space-y-2 rounded-3xl border border-line bg-card p-4">
+            <label className="block text-xs text-muted" htmlFor="friend-seat">Friend&apos;s seat code</label>
+            <input id="friend-seat" value={seatInput} onChange={(event) => setSeatInput(event.target.value)} placeholder="TURN-XXXXXX" className="min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums" />
+            <button type="submit" className="min-h-[44px] w-full rounded-full border border-turn text-sm font-semibold text-turn">Join with code</button>
           </form>
-          {mine.length === 0 ? <p className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">No lobbies yet.</p> : mine.map((row) => (
-            <article key={row.id} className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+          {mine.length === 0 ? <p className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">No lobbies yet.</p> : mine.map((row) => (
+            <article key={row.id} className="rounded-3xl border border-line bg-card p-4">
               <h2 className="font-semibold">{row.courseName}</h2>
-              <p className="text-sm tabular-nums text-white/70">{divisionLabel(row.division)} · {row.seat_code}</p>
-              <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C]">Launch into Round</button>
+              <p className="text-sm tabular-nums text-muted">{divisionLabel(row.division)} · {row.seat_code}</p>
+              <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Launch into Round</button>
             </article>
           ))}
         </div>
@@ -573,14 +573,14 @@ function ActivityList({ userHandicap, matchHandicap, division }) {
     origin: null,
   });
   if (!visible.length) {
-    return <p className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">No matching activity yet.</p>;
+    return <p className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">No matching activity yet.</p>;
   }
   return (
     <div className="space-y-2">
       {visible.map((row) => (
-        <article key={row.id} className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm">
+        <article key={row.id} className="rounded-3xl border border-line bg-card p-4 text-sm">
           <p className="font-semibold">{row.courseName}</p>
-          <p className="tabular-nums text-white/70">{divisionLabel(row.division)}</p>
+          <p className="tabular-nums text-muted">{divisionLabel(row.division)}</p>
         </article>
       ))}
     </div>

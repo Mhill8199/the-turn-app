@@ -10,14 +10,14 @@ export default function RoundStart({ onConfirm }) {
   }, [home]);
 
   return (
-    <div className="space-y-4 pb-4 text-white">
+    <div className="space-y-4 pb-4 text-ink">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Play</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-turn">Play</p>
         <h1 className="text-2xl font-bold tracking-tight">Choose Course to Start</h1>
-        <p className="mt-1 text-sm text-white/60">Confirm the course before the round opens.</p>
+        <p className="mt-1 text-sm text-muted">Confirm the course before the round opens.</p>
       </div>
-      <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <label className="block text-[11px] font-semibold uppercase tracking-wider text-white/60" htmlFor="round-course">
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted" htmlFor="round-course">
           Course
         </label>
         <CourseSearchField
@@ -31,7 +31,7 @@ export default function RoundStart({ onConfirm }) {
           type="button"
           disabled={!selected?.name}
           onClick={() => onConfirm?.(selected)}
-          className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98] disabled:opacity-40"
+          className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98] disabled:opacity-40"
         >
           Confirm course
         </button>

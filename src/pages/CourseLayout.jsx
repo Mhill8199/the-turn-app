@@ -107,7 +107,7 @@ function TeeBoxSelector({ tees, teeId, onChange }) {
               key={tee.id}
               type="button"
               onClick={() => onChange(tee.id)}
-              className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected ? 'bg-emerald-700 text-white border-emerald-700' : ''}`}
+              className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected ? 'bg-emerald-700 text-ink border-emerald-700' : ''}`}
               style={selected ? undefined : { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
             >
               {tee.label || tee.name || tee.id}
@@ -294,15 +294,15 @@ function CourseResultButton({ course, origin, distanceUnit, onSelect }) {
     <button
       type="button"
       onClick={() => onSelect(course)}
-      className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-3 hover:bg-white/5"
+      className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-3 hover:bg-elevated"
     >
       <span className="min-w-0">
-        <span className="block text-sm font-semibold truncate text-white">{course.name}</span>
-        <span className="block text-[11px] truncate text-white/60">{place}</span>
+        <span className="block text-sm font-semibold truncate text-ink">{course.name}</span>
+        <span className="block text-[11px] truncate text-muted">{place}</span>
       </span>
       <span className="shrink-0 text-right">
-        {distance ? <span className="block text-xs tabular-nums text-[#10B981]">{distance}</span> : null}
-        {holes != null ? <span className="block text-[10px] tabular-nums text-white/50">{holes} holes</span> : null}
+        {distance ? <span className="block text-xs tabular-nums text-turn">{distance}</span> : null}
+        {holes != null ? <span className="block text-[10px] tabular-nums text-muted">{holes} holes</span> : null}
       </span>
     </button>
   );
@@ -1459,14 +1459,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         holesOf={displayHoleCount}
         catalog={finderCatalog}
         creatorForm={creatorOpen ? (
-          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-3xl border border-white/10 bg-[#131715] p-4">
-            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm" />
-            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm" />
+          <form onSubmit={handleCreateCourse} className="space-y-2 rounded-3xl border border-line bg-card p-4">
+            <input required value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" className="w-full min-h-[44px] rounded-3xl border border-line bg-canvas px-3 text-sm" />
+            <input value={newCourseCity} onChange={(event) => setNewCourseCity(event.target.value)} placeholder="City, state" className="w-full min-h-[44px] rounded-3xl border border-line bg-canvas px-3 text-sm" />
             <div className="grid grid-cols-2 gap-2">
-              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
-              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-3xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums" />
+              <input value={newCourseLat} onChange={(event) => setNewCourseLat(event.target.value)} placeholder="Lat" className="min-h-[44px] rounded-3xl border border-line bg-canvas px-3 text-sm tabular-nums" />
+              <input value={newCourseLon} onChange={(event) => setNewCourseLon(event.target.value)} placeholder="Lon" className="min-h-[44px] rounded-3xl border border-line bg-canvas px-3 text-sm tabular-nums" />
             </div>
-            <button type="submit" className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]">Save course</button>
+            <button type="submit" className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]">Save course</button>
           </form>
         ) : null}
       />
@@ -1614,7 +1614,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         }}
         onStrategyChange={setStrategyOpen}
       >
-        <div className="fixed inset-0 h-[100dvh] w-screen bg-[#0B0D0C]">
+        <div className="fixed inset-0 h-[100dvh] w-screen bg-canvas">
         <SatelliteHoleMap
           fill
           isRoundActive
@@ -1659,26 +1659,26 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       {scorecardDrawerOpen ? (
         <div className="fixed inset-0 z-[80] flex items-end bg-black/70" onClick={() => setScorecardDrawerOpen(false)}>
           <div
-            className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0B0D0C] p-4 text-white"
+            className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border border-line bg-canvas p-4 text-ink"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[#10B981]">Live scorecard</h2>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-turn">Live scorecard</h2>
               <button type="button" onClick={() => setScorecardDrawerOpen(false)} className="min-h-[44px] rounded-2xl px-3 text-sm font-semibold" aria-label="Close scorecard">
                 Close
               </button>
             </div>
             <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="rounded-2xl border border-white/10 p-2">
-                <div className="text-white/60">Strokes</div>
+              <div className="rounded-2xl border border-line p-2">
+                <div className="text-muted">Strokes</div>
                 <div className="tabular-nums text-lg font-bold">{holesLogged ? totalStrokes : '—'}</div>
               </div>
-              <div className="rounded-2xl border border-white/10 p-2">
-                <div className="text-white/60">To par</div>
+              <div className="rounded-2xl border border-line p-2">
+                <div className="text-muted">To par</div>
                 <div className="tabular-nums text-lg font-bold">{scoreToParLabel(relPar, holesLogged)}</div>
               </div>
-              <div className="rounded-2xl border border-white/10 p-2">
-                <div className="text-white/60">Putts</div>
+              <div className="rounded-2xl border border-line p-2">
+                <div className="text-muted">Putts</div>
                 <div className="tabular-nums text-lg font-bold">{holesLogged ? totalPutts : '—'}</div>
               </div>
             </div>
@@ -1696,7 +1696,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                       const idx = layoutHoles.findIndex((item) => item.number === hole.number);
                       if (idx >= 0) setHoleIdx(idx);
                     }}
-                    className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3 text-sm ${active ? 'bg-[#10B981] text-[#0B0D0C]' : 'bg-white/5'}`}
+                    className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3 text-sm ${active ? 'bg-turn text-[var(--on-accent)]' : 'bg-elevated'}`}
                   >
                     <span className="font-semibold">Hole {hole.number} · Par {knownScore(hole.par) ?? '—'} · HCP {knownScore(hole.handicap) ?? '—'} · {formatDistance(hole.yards)}</span>
                     <span className="tabular-nums">{strokes} · {putts} putts</span>
@@ -1720,7 +1720,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         <button
           type="button"
           onClick={() => onExitHome()}
-          className="min-h-[44px] w-full rounded-3xl border border-white/15 bg-[#0B0D0C] text-sm font-semibold text-white"
+          className="min-h-[44px] w-full rounded-3xl border border-white/15 bg-canvas text-sm font-semibold text-ink"
         >
           {t('backToPlayer')}
         </button>
@@ -1729,14 +1729,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         <button
           type="button"
           onClick={onOpenCourses}
-          className="min-h-[44px] w-full rounded-3xl border border-[#10B981] bg-[#0B0D0C] text-sm font-semibold text-[#10B981]"
+          className="min-h-[44px] w-full rounded-3xl border border-turn bg-canvas text-sm font-semibold text-turn"
         >
           Find a course nearby
         </button>
       ) : null}
       {showProximity ? (
-        <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: '#0B0D0C', borderColor: '#D4AF37', color: '#F8F7F4' }}>
-          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>Queued course nearby</div>
+        <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--accent-gold)', color: 'var(--text-primary)' }}>
+          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>Queued course nearby</div>
           <p className="text-sm">
             {proximity.trip.courseName} is <span className="tabular-nums">{formatDistance(proximity.meters / METERS_PER_YARD)}</span> away. Start this round?
           </p>
@@ -1744,8 +1744,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             <button
               type="button"
               onClick={() => startQueuedRound(proximity.trip)}
-              className="min-h-[44px] flex-1 rounded-2xl text-sm font-semibold text-white"
-              style={{ backgroundColor: '#10B981' }}
+              className="min-h-[44px] flex-1 rounded-2xl text-sm font-semibold text-ink"
+              style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
               Start Round Now
             </button>
@@ -1753,7 +1753,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
               type="button"
               onClick={() => setHiddenProximityIds((ids) => [...ids, proximity.trip.id])}
               className="min-h-[44px] rounded-2xl border px-4 text-sm font-semibold"
-              style={{ borderColor: '#D4AF37', color: '#D4AF37' }}
+              style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}
             >
               Not now
             </button>
@@ -1761,13 +1761,13 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         </div>
       ) : null}
       {upNext ? (
-        <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: '#0B0D0C', borderColor: '#D4AF37', color: '#F8F7F4' }}>
+        <div className="rounded-3xl border p-4 space-y-3" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--accent-gold)', color: 'var(--text-primary)' }}>
           <div className="text-base font-semibold">{formatUpNext(upNext)}</div>
           <button
             type="button"
             onClick={() => startQueuedRound(upNext)}
-            className="w-full min-h-[44px] rounded-2xl text-sm font-semibold text-white"
-            style={{ backgroundColor: '#10B981' }}
+            className="w-full min-h-[44px] rounded-2xl text-sm font-semibold text-ink"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             Start Round Now
           </button>
@@ -1783,7 +1783,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
               setHoleIdx(0);
               setIsRoundActive(true);
             }}
-            className="min-h-[44px] flex-1 rounded-2xl text-sm font-semibold text-white"
+            className="min-h-[44px] flex-1 rounded-2xl text-sm font-semibold text-ink"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             Start Round
@@ -1792,7 +1792,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             type="button"
             onClick={() => setWarmupOpen(true)}
             className="min-h-[44px] rounded-full px-4 text-sm font-semibold"
-            style={{ color: '#D4AF37', border: '1px solid #D4AF37', backgroundColor: '#0B0D0C' }}
+            style={{ color: 'var(--accent-gold)', border: '1px solid #D4AF37', backgroundColor: 'var(--bg-canvas)' }}
           >
             Round Warm-Up
           </button>
@@ -1802,7 +1802,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             type="button"
             onClick={openTripDrawer}
             className="min-h-[44px] rounded-3xl border px-3 text-sm font-semibold"
-            style={{ color: '#D4AF37', borderColor: '#D4AF37', backgroundColor: 'transparent' }}
+            style={{ color: 'var(--accent-gold)', borderColor: 'var(--accent-gold)', backgroundColor: 'transparent' }}
           >
             Plan Trip / Queue Round
           </button>
@@ -1810,7 +1810,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             type="button"
             onClick={() => onOpenSocial?.()}
             className="min-h-[44px] rounded-3xl border px-3 text-left text-sm font-semibold"
-            style={{ color: '#F8F7F4', borderColor: '#D4AF37', backgroundColor: '#0B0D0C' }}
+            style={{ color: 'var(--text-primary)', borderColor: 'var(--accent-gold)', backgroundColor: 'var(--bg-canvas)' }}
           >
             Find Playing Partners / Match Foursome
           </button>
@@ -1818,7 +1818,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         <div ref={pickerRef} className="relative space-y-2">
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-turn" />
               <input
                 type="text"
                 placeholder="Search any public, private, resort, or municipal course"
@@ -1828,14 +1828,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   setPickerOpen(true);
                 }}
                 onFocus={() => setPickerOpen(true)}
-                className="w-full min-h-[44px] rounded-2xl pl-9 pr-3 text-sm border border-[#10B981]/60 bg-[#0B0D0C] text-white placeholder:text-white/40"
+                className="w-full min-h-[44px] rounded-2xl pl-9 pr-3 text-sm border border-turn/60 bg-canvas text-ink placeholder:text-muted"
               />
             </div>
             <button
               type="button"
               onClick={requestNearMe}
               disabled={gpsLoading}
-              className="min-h-[44px] px-3 rounded-2xl text-xs font-semibold text-[#0B0D0C] flex items-center gap-1 shrink-0 bg-[#10B981]"
+              className="min-h-[44px] px-3 rounded-2xl text-xs font-semibold text-[var(--on-accent)] flex items-center gap-1 shrink-0 bg-turn"
             >
               {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
               Near Me
@@ -1853,20 +1853,20 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           <button
             type="button"
             onClick={() => setPickerOpen((open) => !open)}
-            className="w-full min-h-[44px] rounded-2xl px-3 py-2 text-left border border-[#10B981] bg-[#0B0D0C]/90 backdrop-blur-md"
+            className="w-full min-h-[44px] rounded-2xl px-3 py-2 text-left border border-turn bg-canvas/90 backdrop-blur-md"
           >
-            <span className="block text-sm font-bold text-white truncate">{activeCourse.name}</span>
-            <span className="block text-[11px] text-white/60 truncate tabular-nums">
+            <span className="block text-sm font-bold text-ink truncate">{activeCourse.name}</span>
+            <span className="block text-[11px] text-muted truncate tabular-nums">
               {[explicitPlace(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}
             </span>
           </button>
 
           {pickerOpen && (
-            <div className="rounded-2xl border border-[#10B981]/70 bg-[#0B0D0C]/95 backdrop-blur-md shadow-xl overflow-hidden">
+            <div className="rounded-2xl border border-turn/70 bg-canvas/95 backdrop-blur-md shadow-xl overflow-hidden">
               <button
                 type="button"
                 onClick={openCustomCourse}
-                className="w-full min-h-[44px] px-3 text-left text-sm font-semibold text-[#10B981] flex items-center gap-2 border-b border-white/10"
+                className="w-full min-h-[44px] px-3 text-left text-sm font-semibold text-turn flex items-center gap-2 border-b border-line"
               >
                 <Plus size={14} /> Add Custom Course
               </button>
@@ -1878,9 +1878,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   ['Offline starters', STARTER_COURSES],
                 ].map(([label, rows]) => (
                   <div key={label}>
-                    <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">{label}</div>
+                    <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-turn">{label}</div>
                     {rows.length === 0 ? (
-                      <div className="px-3 pb-2 text-[11px] text-white/45">
+                      <div className="px-3 pb-2 text-[11px] text-muted">
                         {label === 'Near Your Location'
                           ? (gpsLoading ? 'Looking up courses around you...' : 'Tap Near Me to load every course within about 30 miles.')
                           : label === 'Search Results'
@@ -1928,7 +1928,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
               key={`${activeCourse.id}-${h.number}-${idx}`}
               onClick={() => setHoleIdx(idx)}
               className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border shrink-0 transition tabular-nums ${
-                holeIdx === idx ? 'bg-emerald-700 text-white border-emerald-700' : ''
+                holeIdx === idx ? 'bg-emerald-700 text-ink border-emerald-700' : ''
               }`}
               style={holeIdx !== idx ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' } : {}}
             >
@@ -2013,14 +2013,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
               <button
                 type="button"
                 onClick={() => setCreatorMode('hole')}
-                className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold ${creatorMode === 'hole' ? 'bg-emerald-700 text-white' : ''}`}
+                className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold ${creatorMode === 'hole' ? 'bg-emerald-700 text-ink' : ''}`}
               >
                 + Hole to {activeCourse.name.split(' ')[0]}
               </button>
               <button
                 type="button"
                 onClick={() => setCreatorMode('course')}
-                className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold ${creatorMode === 'course' ? 'bg-emerald-700 text-white' : ''}`}
+                className={`min-h-[44px] px-2.5 py-1 rounded text-[11px] font-semibold ${creatorMode === 'course' ? 'bg-emerald-700 text-ink' : ''}`}
               >
                 + New Course
               </button>
@@ -2116,7 +2116,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                 <button
                   type="button"
                   onClick={requestNearMe}
-                  className="min-h-[44px] flex-1 rounded-xl text-xs font-semibold text-[#0B0D0C] bg-[#10B981]"
+                  className="min-h-[44px] flex-1 rounded-xl text-xs font-semibold text-[var(--on-accent)] bg-turn"
                 >
                   Use GPS pin
                 </button>
@@ -2241,7 +2241,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
 
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl text-xs font-semibold text-white"
+            className="w-full py-2.5 rounded-xl text-xs font-semibold text-ink"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             {creatorMode === 'hole' ? 'Save Custom Hole' : 'Create Custom Course'}
@@ -2324,7 +2324,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                       type="button"
                       onClick={() => setSatZoom(z)}
                       className={`min-h-[44px] min-w-[44px] font-mono text-[10px] font-semibold ${
-                        satZoom === z ? 'bg-emerald-700 text-white' : ''
+                        satZoom === z ? 'bg-emerald-700 text-ink' : ''
                       }`}
                       style={satZoom !== z ? { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' } : {}}
                     >
@@ -2395,7 +2395,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             <button
               type="button"
               onClick={playCaddieCallout}
-              className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-white"
+              className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-ink"
               style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
               Play caddie callout
@@ -2688,7 +2688,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   setSelectedClubId(club.id);
                 }}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border shrink-0 transition ${
-                  activeClub.id === club.id ? 'bg-emerald-700 text-white border-emerald-700' : ''
+                  activeClub.id === club.id ? 'bg-emerald-700 text-ink border-emerald-700' : ''
                 }`}
                 style={activeClub.id !== club.id ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' } : {}}
               >
@@ -2742,7 +2742,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             type="button"
             onClick={handleMeasureShotEnd}
             disabled={!shotStartGps || trackingShot}
-            className="flex-1 min-h-[44px] py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
+            className="flex-1 min-h-[44px] py-2 rounded-xl text-xs font-semibold text-ink disabled:opacity-40"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             {trackingShot ? 'Reading GPS...' : '2. Measure at Ball'}
@@ -2833,7 +2833,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                     className={`min-h-[44px] py-1 rounded-lg font-semibold text-[11px] border ${
                       currentStat.fir === opt.id
                         ? opt.id === 'hit'
-                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          ? 'bg-emerald-700 text-ink border-emerald-700'
                           : 'bg-amber-600/30 text-amber-300 border-amber-500'
                         : ''
                     }`}
@@ -2865,7 +2865,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   className={`min-h-[44px] py-1 rounded-lg font-semibold text-[11px] border ${
                     Boolean(currentStat.gir) === opt.val
                       ? opt.val
-                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        ? 'bg-emerald-700 text-ink border-emerald-700'
                         : 'bg-red-500/25 text-red-300 border-red-400'
                       : ''
                   }`}
@@ -2957,7 +2957,7 @@ function firHitCountLabel(hits, eligible) {
 
 function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQueue, onRemove }) {
   if (!open) return null;
-  const fieldStyle = { backgroundColor: '#141816', borderColor: 'rgba(255,255,255,0.14)', color: '#F8F7F4' };
+  const fieldStyle = { backgroundColor: '#141816', borderColor: 'rgba(255,255,255,0.14)', color: 'var(--text-primary)' };
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center"
@@ -2970,16 +2970,16 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
         aria-label="Plan Trip / Queue Round"
         className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border p-4"
         style={{
-          backgroundColor: '#0B0D0C',
+          backgroundColor: 'var(--bg-canvas)',
           borderColor: 'rgba(212, 175, 55, 0.55)',
-          color: '#F8F7F4',
+          color: 'var(--text-primary)',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
         }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>Golf trip</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>Golf trip</div>
             <h2 className="text-lg font-semibold">Plan Trip / Queue Round</h2>
           </div>
           <button
@@ -2993,7 +2993,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
           </button>
         </div>
         <form onSubmit={onQueue} className="space-y-2">
-          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
             Course
             <select
               value={draft.courseId}
@@ -3006,7 +3006,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
               ))}
             </select>
           </label>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
             Tee box
             <select
               value={draft.teeBox}
@@ -3020,7 +3020,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
               Date
               <input
                 type="date"
@@ -3031,7 +3031,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
                 style={fieldStyle}
               />
             </label>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
               Tee time
               <input
                 type="time"
@@ -3043,7 +3043,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
               />
             </label>
           </div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
             Playing partners
             <input
               type="text"
@@ -3054,7 +3054,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
               style={fieldStyle}
             />
           </label>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#D4AF37' }}>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-gold)' }}>
             Notes
             <textarea
               value={draft.notes}
@@ -3066,8 +3066,8 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
           </label>
           <button
             type="submit"
-            className="w-full min-h-[44px] rounded-2xl text-sm font-semibold text-white"
-            style={{ backgroundColor: '#10B981' }}
+            className="w-full min-h-[44px] rounded-2xl text-sm font-semibold text-ink"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             Queue Round
           </button>
@@ -3085,7 +3085,7 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
                 type="button"
                 onClick={() => onRemove(trip.id)}
                 className="min-h-[44px] shrink-0 rounded-xl px-3 text-xs font-semibold"
-                style={{ color: '#D4AF37' }}
+                style={{ color: 'var(--accent-gold)' }}
               >
                 Remove
               </button>

@@ -103,6 +103,9 @@ interface GeoPlace {
 interface Club extends GeoPlace {
   publicId: string;
   name: string;
+  courseId?: string;
+  layoutName?: string;
+  facilityName?: string;
   distanceMiles?: number | null;
   distanceKm?: number | null;
 }
@@ -395,8 +398,21 @@ function locationOf(row: JsonRecord): GeoPlace {
   let lat: number | null = null;
   let lon: number | null = null;
   for (const record of records) {
-    if (!city) city = text(record.City, record.city, record.cityName, record.Town, record.town, record.Municipality, record.municipality);
-    if (!state) state = text(record.State, record.state, record.Region, record.region, record.StateCode, record.stateCode, record.regionCode, record.RegionCode);
+    const location = asRecord(record.location) || asRecord(record.Location);
+    const address = asRecord(record.address) || asRecord(record.Address);
+    const tags = asRecord(record.tags);
+    if (!city) {
+      city = text(
+        record.City, record.city, record.cityName, location?.city, address?.city,
+        record.Town, record.town, record.Municipality, record.municipality, tags?.['addr:city'],
+      );
+    }
+    if (!state) {
+      state = text(
+        record.State, record.state, location?.state, address?.state, record.Region, record.region,
+        record.StateCode, record.stateCode, record.regionCode, record.RegionCode, tags?.['addr:state'],
+      );
+    }
     if (!country) country = text(record.Country, record.country, record.CountryCode, record.countryCode);
     if (lat == null) lat = num(record.Latitude ?? record.latitude ?? record.lat ?? record.Lat);
     if (lon == null) lon = num(record.Longitude ?? record.longitude ?? record.lon ?? record.lng ?? record.Lng ?? record.long);
@@ -416,16 +432,114 @@ function searchRows(payload: unknown): JsonRecord[] {
   return [];
 }
 
+function layoutNameOf(row: JsonRecord): string {
+  return text(row.layoutName, row.courseName, row.courseTitle, row.name, row.Name);
+}
+
+function courseIdOf(row: JsonRecord): string {
+  return text(row.courseId, row.course_id, row.CourseId, row.id, row.Id, row.publicId, row.PublicId);
+}
+
+function nestedCourseRows(row: JsonRecord): JsonRecord[] {
+  const found: JsonRecord[] = [];
+  for (const key of ['courses', 'Courses', 'layouts', 'Layouts', 'courseList']) {
+    if (!Array.isArray(row[key])) continue;
+    for (const item of row[key] as unknown[]) {
+      const record = asRecord(item);
+      if (record) found.push(record);
+    }
+  }
+  return found;
+}
+
+function facilityTitle(name: string): string {
+  const trimmed = name.trim();
+  const parts = trimmed.split(/\s+at\s+/i);
+  if (parts.length > 1 && parts[parts.length - 1].trim()) return parts[parts.length - 1].trim();
+  return trimmed;
+}
+
+function courseDisplayName(facilityName: string, courseName: string): string {
+  const facility = facilityName.trim();
+  const course = courseName.trim();
+  if (!course) return facility;
+  if (!facility) return course;
+  if (facility.toLowerCase() === course.toLowerCase()) return course;
+  if (course.toLowerCase().startsWith(facility.toLowerCase())) return course;
+  const title = facilityTitle(facility);
+  if (!title || title.toLowerCase() === course.toLowerCase()) return course;
+  if (course.toLowerCase().includes(title.toLowerCase())) return course;
+  return `${title} — ${course}`;
+}
+
+function placePatch(row: JsonRecord): Partial<GeoPlace> {
+  const location = asRecord(row.location) || asRecord(row.Location);
+  const address = asRecord(row.address) || asRecord(row.Address);
+  const tags = asRecord(row.tags);
+  const city = text(row.city, row.City, location?.city, address?.city, row.town, row.municipality, tags?.['addr:city']);
+  const state = abbreviateState(text(row.state, row.State, location?.state, address?.state, row.region, tags?.['addr:state']));
+  const lat = num(row.lat ?? row.latitude ?? location?.lat ?? address?.lat);
+  const lon = num(row.lon ?? row.lng ?? row.longitude ?? location?.lon ?? address?.lon);
+  return {
+    ...(city ? { city } : {}),
+    ...(state ? { state } : {}),
+    ...(lat != null ? { lat } : {}),
+    ...(lon != null ? { lon } : {}),
+  };
+}
+
 function clubsFromSearch(payload: unknown): Club[] {
   const clubs: Club[] = [];
   const seen = new Set<string>();
+  const push = (club: Club) => {
+    const id = text(club.courseId, club.publicId);
+    const layout = text(club.layoutName, club.name).toLowerCase();
+    const key = `${id.toLowerCase()}|${layout}`;
+    if (!id || !club.name || !layout || seen.has(key)) return;
+    seen.add(key);
+    clubs.push(club);
+  };
   for (const row of searchRows(payload)) {
     const facility = asRecord(row.facility) || asRecord(row.Facility);
-    const publicId = text(row.publicId, row.publicID, row.PublicId, facility?.publicId, facility?.PublicId);
-    const name = text(row.name, row.Name, row.clubName, row.courseName, row.fullName, row.facilityName, facility?.name, facility?.Name);
-    if (!publicId || !name || seen.has(publicId)) continue;
-    seen.add(publicId);
-    clubs.push({ publicId, name, ...locationOf(row) });
+    const facilityId = text(row.publicId, row.publicID, row.PublicId, facility?.publicId, facility?.PublicId);
+    const facilityName = text(row.facilityName, row.clubName, facility?.name, facility?.Name, row.fullName, row.name, row.Name);
+    const parentPlace = locationOf(row);
+    const subs = nestedCourseRows(row).filter((course) => layoutNameOf(course));
+    const distinctLayouts = new Set(subs.map((course) => layoutNameOf(course).toLowerCase()));
+    if (subs.length > 0 && (distinctLayouts.size > 1 || (distinctLayouts.size === 1 && !distinctLayouts.has(facilityName.toLowerCase())))) {
+      for (const course of subs) {
+        const layout = layoutNameOf(course);
+        const courseId = courseIdOf(course) || facilityId;
+        const ownPublic = text(course.publicId, course.publicID, course.PublicId);
+        const patch = placePatch(course);
+        push({
+          publicId: ownPublic || facilityId,
+          courseId,
+          layoutName: layout,
+          facilityName,
+          name: courseDisplayName(facilityName, layout),
+          ...parentPlace,
+          ...patch,
+          city: patch.city || parentPlace.city,
+          state: patch.state || parentPlace.state,
+          country: parentPlace.country,
+          lat: patch.lat ?? parentPlace.lat,
+          lon: patch.lon ?? parentPlace.lon,
+        });
+      }
+      continue;
+    }
+    const name = text(row.name, row.Name, row.courseName, row.clubName, row.fullName, row.facilityName, facility?.name, facility?.Name);
+    const courseId = courseIdOf(row) || facilityId;
+    if (!facilityId || !name) continue;
+    push({
+      publicId: facilityId,
+      courseId,
+      layoutName: layoutNameOf(row) || name,
+      facilityName,
+      name,
+      ...parentPlace,
+    });
   }
   return clubs;
 }
@@ -813,15 +927,56 @@ function bucketsHaveShapes(buckets: Map<number, ShapeBucket>) {
   return false;
 }
 
-async function normalizeCourse(publicId: string, payload: JsonRecord) {
-  const holesIn = scoreHoles(payload);
-  const tees = teeSetsFromPayload(payload);
+function selectLayout(payload: JsonRecord, hint: string): JsonRecord | null {
+  const courses = (Array.isArray(payload.courses) ? payload.courses : [])
+    .map(asRecord)
+    .filter((row): row is JsonRecord => Boolean(row));
+  if (!courses.length) return null;
+  const named = courses.map((course) => ({
+    course,
+    name: text(course.name, course.courseName, course.courseTitle, course.layoutName).toLowerCase(),
+  })).filter((item) => item.name);
+  const key = hint.trim().toLowerCase();
+  if (key) {
+    const exact = named.find((item) => (
+      item.name === key
+      || key.endsWith(`— ${item.name}`)
+      || key.endsWith(`- ${item.name}`)
+      || key.endsWith(item.name)
+    ));
+    if (exact) return exact.course;
+  }
+  return named.length === 1 ? named[0].course : null;
+}
+
+function scopePayload(payload: JsonRecord, hint: string): JsonRecord {
+  const courses = (Array.isArray(payload.courses) ? payload.courses : [])
+    .map(asRecord)
+    .filter((row): row is JsonRecord => Boolean(row));
+  if (courses.length <= 1) return payload;
+  const selected = selectLayout(payload, hint);
+  if (!selected) return { ...payload, courses: [], tees: [], holes: [] };
+  return {
+    ...payload,
+    courses: [selected],
+    tees: Array.isArray(selected.tees) ? selected.tees : [],
+    holes: Array.isArray(selected.holes) ? selected.holes : [],
+  };
+}
+
+async function normalizeCourse(publicId: string, payload: JsonRecord, layoutHint = '') {
+  const scoped = scopePayload(payload, layoutHint);
+  const selected = selectLayout(scoped, layoutHint);
+  const holesIn = scoreHoles(scoped);
+  const tees = teeSetsFromPayload(scoped);
   const defaultTee = tees.find((tee) => /\bblue\b/i.test(tee.name)) || tees[0] || null;
-  const buckets = await shapeBuckets(payload, holesIn);
+  const buckets = await shapeBuckets(scoped, holesIn);
   const scored = holesIn.length
     ? holesIn
     : [...buckets.keys()].sort((a, b) => a - b).map((number): ScoreHole => ({ number }));
-  const place = locationOf(payload);
+  const place = locationOf(scoped);
+  const facilityName = text(payload.name, payload.clubName, payload.facilityName, asRecord(payload.facility)?.name, asRecord(payload.facility)?.Name);
+  const layoutName = text(selected?.name, selected?.courseName, selected?.courseTitle, layoutHint);
   const holes = scored.map((hole) => {
     const bucket = buckets.get(hole.number) || emptyBucket();
     const teePoint = bucket.teePoint || hole.teePoint;
@@ -850,7 +1005,9 @@ async function normalizeCourse(publicId: string, payload: JsonRecord) {
     publicId,
     source: 'golf-intel',
     isSynthetic: false,
-    name: text(payload.name, payload.clubName, payload.courseName, asRecord(payload.facility)?.name, asRecord(payload.facility)?.Name),
+    name: courseDisplayName(facilityName, layoutName) || facilityName || layoutName,
+    layoutName,
+    courseId: text(selected ? courseIdOf(selected) : '', publicId),
     city: place.city,
     state: place.state,
     country: place.country,
@@ -1003,6 +1160,69 @@ async function readCachedPlace(admin: SupabaseClient, publicId: string): Promise
   return null;
 }
 
+function mapboxAccessToken() {
+  return String(
+    Deno.env.get('MAPBOX_ACCESS_TOKEN')
+    || Deno.env.get('MAPBOX_TOKEN')
+    || Deno.env.get('VITE_MAPBOX_TOKEN')
+    || ''
+  ).trim();
+}
+
+const geocodeMemory = new Map<string, { city: string; state: string }>();
+
+async function reverseGeocode(lng: number, lat: number): Promise<{ city: string; state: string } | null> {
+  const token = mapboxAccessToken();
+  if (!token) return null;
+  const key = `${lng.toFixed(3)},${lat.toFixed(3)}`;
+  const remembered = geocodeMemory.get(key);
+  if (remembered) return remembered;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=place,region&limit=5&access_token=${encodeURIComponent(token)}`;
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    let city = '';
+    let state = '';
+    const features = Array.isArray(payload?.features) ? payload.features : [];
+    for (const feature of features) {
+      const record = asRecord(feature);
+      if (!record) continue;
+      const types = Array.isArray(record.place_type) ? record.place_type.map((item) => String(item)) : [];
+      if (!city && types.includes('place')) city = text(record.text);
+      if (!state && types.includes('region')) {
+        const short = text(asRecord(record.properties)?.short_code);
+        state = abbreviateState(short.replace(/^US-/i, '') || text(record.text));
+      }
+    }
+    if (!city && !state) return null;
+    const place = { city, state };
+    geocodeMemory.set(key, place);
+    return place;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fillBlankCities(clubs: Club[]): Promise<Club[]> {
+  await Promise.all(clubs.map(async (club) => {
+    if (!blankPlace(club.city) || club.lat == null || club.lon == null) return;
+    try {
+      const place = await reverseGeocode(club.lon, club.lat);
+      if (!place) return;
+      if (blankPlace(club.city) && place.city) club.city = place.city;
+      if (!club.state && place.state) club.state = place.state;
+    } catch {
+      // This course stays blank. The rest of the search still returns.
+    }
+  }));
+  return clubs;
+}
+
 async function enrichClubs(clubs: Club[]): Promise<Club[]> {
   const admin = serviceClient();
   const next = clubs.map((club) => ({ ...club }));
@@ -1056,10 +1276,7 @@ async function enrichClubs(clubs: Club[]): Promise<Club[]> {
     }
   }
 
-  for (const club of next) {
-    if (blankPlace(club.city) && !club.state) club.city = 'Location Pending';
-  }
-  return next;
+  return fillBlankCities(next);
 }
 
 function rankClubs(clubs: Club[], userLat: number | null, userLon: number | null): Club[] {
@@ -1096,7 +1313,7 @@ async function handleSearch(body: JsonRecord) {
   try {
     clubs = await enrichClubs(clubs);
   } catch {
-    clubs = clubs.map((club) => (blankPlace(club.city) && !club.state ? { ...club, city: 'Location Pending' } : club));
+    clubs = await fillBlankCities(clubs);
   }
   const userLat = num(body.userLat ?? body.userLatitude);
   const userLon = num(body.userLon ?? body.userLng ?? body.userLongitude);
@@ -1106,10 +1323,12 @@ async function handleSearch(body: JsonRecord) {
 async function handleHydrate(body: JsonRecord) {
   const publicId = text(body.publicId, body.PublicId, body.golf_intel_id, body.golfIntelId);
   if (!publicId) return json(400, { error: 'publicId is required' });
+  const layoutHint = text(body.layoutName, body.courseName, body.name);
+  const cacheId = layoutHint ? `${publicId}::${layoutHint.toLowerCase()}` : publicId;
   const forceRefresh = body.forceRefresh === true || body.forceRefresh === 'true';
   const admin = serviceClient();
   if (admin && !forceRefresh) {
-    const cached = await readCachedGeometry(admin, publicId);
+    const cached = await readCachedGeometry(admin, cacheId);
     if (cached && cached.isSynthetic !== true) {
       return json(200, { ...cached, publicId: cached.publicId || publicId, cached: true });
     }
@@ -1124,6 +1343,7 @@ async function handleHydrate(body: JsonRecord) {
       // Detail is still returned when the scorecard split is unavailable.
     }
   }
+  detail = scopePayload(detail, layoutHint);
   const previewHoles = scoreHoles(detail);
   const previewBuckets = await shapeBuckets(detail, previewHoles);
   if (!bucketsHaveShapes(previewBuckets)) {
@@ -1135,7 +1355,7 @@ async function handleHydrate(body: JsonRecord) {
     }
   }
 
-  let normalized = await normalizeCourse(publicId, detail);
+  let normalized = await normalizeCourse(publicId, detail, layoutHint);
   const anchor = toLngLat(body.lon ?? body.lng ?? body.userLon ?? body.userLng, body.lat ?? body.userLat);
   if (anchor) {
     normalized = {
@@ -1165,11 +1385,23 @@ async function handleHydrate(body: JsonRecord) {
       };
     }
   } catch {
-    if (blankPlace(text(normalized.city)) && !text(normalized.state)) normalized = { ...normalized, city: 'Location Pending' };
+    // City stays blank when lookup fails. The scorecard still returns.
   }
-  if (admin) {
+  if (blankPlace(text(normalized.city)) && num(normalized.lon) != null && num(normalized.lat) != null) {
+    const [placed] = await fillBlankCities([{
+      publicId,
+      name: text(normalized.name) || 'Golf Course',
+      city: '',
+      state: text(normalized.state),
+      country: text(normalized.country),
+      lat: num(normalized.lat),
+      lon: num(normalized.lon),
+    }]);
+    if (placed?.city) normalized = { ...normalized, city: placed.city, state: placed.state || normalized.state };
+  }
+  if (admin && normalized.isSynthetic !== true) {
     try {
-      await saveCachedGeometry(admin, publicId, normalized);
+      await saveCachedGeometry(admin, cacheId, normalized);
     } catch {
       // A failed insert must not hide the course from the player.
     }

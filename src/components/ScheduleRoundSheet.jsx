@@ -104,7 +104,7 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-4 sm:items-center">
       <form
         onSubmit={save}
-        className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-white/10 bg-[#131715] p-4 text-white"
+        className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-line bg-card p-4 text-ink"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">Schedule Future Round</h2>
@@ -113,31 +113,34 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
           </button>
         </div>
         <CourseSearchField selected={course} onSelect={setCourse} placeholder="Select a Golf Course..." />
-        <label className="block text-xs text-white/60">
+        {course ? (
+          <p className="text-xs text-muted">{[course.city, course.state].filter(Boolean).join(', ')}</p>
+        ) : null}
+        <label className="block text-xs text-muted">
           Date
           <input
             type="date"
             required
             value={teeDate}
             onChange={(event) => setTeeDate(event.target.value)}
-            className="mt-1 min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums"
+            className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums"
           />
         </label>
-        <label className="block text-xs text-white/60">
+        <label className="block text-xs text-muted">
           Tee Time
           <input
             type="time"
             required
             value={teeTime}
             onChange={(event) => setTeeTime(event.target.value)}
-            className="mt-1 min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums"
+            className="mt-1 min-h-[44px] w-full rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums"
           />
         </label>
         {error ? <p role="alert" className="text-sm font-medium text-red-400">{error}</p> : null}
         <button
           type="submit"
           disabled={saving}
-          className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] disabled:opacity-60"
+          className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] disabled:opacity-60"
         >
           {saving ? 'Saving…' : 'Save round and recommend a fit'}
         </button>

@@ -10,7 +10,7 @@ const COLOR_HEX = {
   black: '#171717',
   blue: '#2563EB',
   white: '#F8FAFC',
-  gold: '#D4AF37',
+  gold: 'var(--accent-gold)',
   yellow: '#FACC15',
   red: '#EF4444',
   green: '#10B981',
@@ -219,17 +219,17 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
   };
 
   return (
-    <div className="fixed inset-0 z-[80] overflow-y-auto bg-[#0B0D0C] text-white">
+    <div className="fixed inset-0 z-[80] overflow-y-auto bg-canvas text-ink">
       <div className="mx-auto flex min-h-full w-full max-w-md flex-col px-4 pb-8 pt-4">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Start Round</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-turn">Start Round</p>
             <h2 className="text-xl font-bold tracking-tight">Choose Course & Tees</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-line"
             aria-label="Close round setup"
           >
             <X size={18} />
@@ -237,18 +237,18 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
         </div>
 
         <section className="space-y-3">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Course</h3>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Course</h3>
           <CourseSearchField
             selected={course}
             onSelect={setCourse}
             onPlay={setCourse}
             placeholder="Select a Golf Course..."
           />
-          <div className="flex items-center gap-2 text-xs text-white/55">
-            <LocateFixed size={14} className="text-[#10B981]" />
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <LocateFixed size={14} className="text-turn" />
             Nearby
           </div>
-          {nearbyStatus ? <p className="text-sm text-white/60">{nearbyStatus}</p> : null}
+          {nearbyStatus ? <p className="text-sm text-muted">{nearbyStatus}</p> : null}
           <div className="space-y-2">
             {nearby.map((row, index) => {
               const selected = course && (course.id === row.id || (course.publicId && course.publicId === row.publicId) || course.name === row.name);
@@ -258,30 +258,30 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
                   key={courseKey(row, index)}
                   type="button"
                   onClick={() => setCourse(row)}
-                  className={`min-h-[44px] w-full rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-[#10B981] bg-[#10B981]/10' : 'border-white/10 bg-[#131715]'}`}
+                  className={`min-h-[44px] w-full rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-turn bg-turn/10' : 'border-line bg-card'}`}
                 >
                   <span className="block truncate text-sm font-semibold">{row.name}</span>
-                  <span className="mt-0.5 block text-[11px] text-white/60">{where}</span>
+                  <span className="mt-0.5 block text-[11px] text-muted">{where}</span>
                 </button>
               );
             })}
           </div>
           {course?.name ? (
-            <p className="text-sm text-white/70">
-              <span className="font-semibold text-white">{course.name}</span>
+            <p className="text-sm text-muted">
+              <span className="font-semibold text-ink">{course.name}</span>
               <span className="mt-0.5 block text-xs">{cityState}</span>
             </p>
           ) : null}
         </section>
 
         <section className="mt-6 space-y-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Tee Box</h3>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Tee Box</h3>
           {teeStatus === 'Loading tees' ? (
-            <p className="flex min-h-[44px] items-center gap-2 text-sm text-white/60">
-              <Loader2 size={14} className="animate-spin text-[#10B981]" /> Loading tees
+            <p className="flex min-h-[44px] items-center gap-2 text-sm text-muted">
+              <Loader2 size={14} className="animate-spin text-turn" /> Loading tees
             </p>
           ) : null}
-          {teeStatus && teeStatus !== 'Loading tees' ? <p className="text-sm text-white/60">{teeStatus}</p> : null}
+          {teeStatus && teeStatus !== 'Loading tees' ? <p className="text-sm text-muted">{teeStatus}</p> : null}
           <div className="space-y-2">
             {tees.map((tee) => {
               const selected = tee.id === teeId;
@@ -291,7 +291,7 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
                   key={tee.id}
                   type="button"
                   onClick={() => setTeeId(tee.id)}
-                  className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-[#10B981] bg-[#10B981]/10' : 'border-white/10 bg-[#131715]'}`}
+                  className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left active:scale-[0.98] ${selected ? 'border-turn bg-turn/10' : 'border-line bg-card'}`}
                 >
                   <span className="min-w-0">
                     <span className="flex items-center gap-2 text-sm font-semibold">
@@ -302,12 +302,12 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
                       />
                       <span className="truncate">{tee.name}</span>
                     </span>
-                    <span className="mt-0.5 block text-[11px] uppercase tracking-wider text-white/45">Rating / Slope</span>
+                    <span className="mt-0.5 block text-[11px] uppercase tracking-wider text-muted">Rating / Slope</span>
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-sm font-semibold tabular-nums">{tee.yards == null ? EM : tee.yards.toLocaleString('en-US')}</span>
-                    <span className="block text-[11px] text-white/55">yds</span>
-                    <span className="mt-0.5 block text-xs tabular-nums text-white/80">
+                    <span className="block text-[11px] text-muted">yds</span>
+                    <span className="mt-0.5 block text-xs tabular-nums text-muted">
                       {formatRating(tee.rating)} / {tee.slope == null ? EM : tee.slope}
                     </span>
                   </span>
@@ -321,7 +321,7 @@ export default function RoundSetupModal({ open, initialCourse = null, onClose, o
           type="button"
           onClick={teeOff}
           disabled={!course?.name || !chosen}
-          className="mt-6 min-h-[52px] w-full rounded-3xl bg-[#10B981] text-base font-extrabold text-[#0B0D0C] active:scale-[0.98] disabled:opacity-40"
+          className="mt-6 min-h-[52px] w-full rounded-3xl bg-turn text-base font-extrabold text-[var(--on-accent)] active:scale-[0.98] disabled:opacity-40"
         >
           Tee Off
         </button>

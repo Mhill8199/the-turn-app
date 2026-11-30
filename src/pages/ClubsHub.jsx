@@ -51,7 +51,7 @@ function dispersion(club, unit) {
 
 function TabBar({ tab, setTab }) {
   return (
-    <div className="flex border-b border-white/10" role="tablist">
+    <div className="flex border-b border-line" role="tablist">
       {TABS.map((name) => {
         const selected = tab === name;
         return (
@@ -61,7 +61,7 @@ function TabBar({ tab, setTab }) {
             role="tab"
             aria-selected={selected}
             onClick={() => setTab(name)}
-            className={`min-h-[44px] flex-1 text-sm font-semibold ${selected ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+            className={`min-h-[44px] flex-1 text-sm font-semibold ${selected ? 'text-ink shadow-[inset_0_-2px_0_#10B981]' : 'text-muted'}`}
           >
             {name}
           </button>
@@ -89,16 +89,16 @@ function SgRow({ club, maxAbs }) {
     <div className="min-h-[44px] py-1">
       <div className="flex items-center gap-3">
         <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
-        <div className="h-2 flex-1 rounded-full bg-white/10">
+        <div className="h-2 flex-1 rounded-full bg-elevated">
           <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
         </div>
         <div className="num-display w-12 text-right text-sm" style={{ color }}>{label}</div>
       </div>
       <div className="mt-1 flex items-center gap-3 pl-14">
-        <div className="h-1.5 flex-1 rounded-full bg-white/10">
+        <div className="h-1.5 flex-1 rounded-full bg-elevated">
           <div className="h-1.5 rounded-full" style={{ width: `${biasWidth}%`, backgroundColor: bias == null ? 'transparent' : bias > 0 ? '#FACC15' : '#EF4444' }} />
         </div>
-        <div className="num-display w-16 text-right text-[11px] text-white/70">
+        <div className="num-display w-16 text-right text-[11px] text-muted">
           {bias == null ? `Bias ${EM}` : `Bias ${bias > 0 ? '+' : ''}${bias}`}
         </div>
       </div>
@@ -164,9 +164,9 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
   };
 
   return (
-    <div className="space-y-4 pb-4 text-white">
+    <div className="space-y-4 pb-4 text-ink">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#10B981]">Clubs</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-turn">Clubs</p>
         <h1 className="text-2xl font-bold tracking-tight">Bag</h1>
       </div>
       <TabBar
@@ -182,7 +182,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
 
       {tab === 'Distance' ? (
         <div className="space-y-3">
-          <div className="flex rounded-full border border-white/10 bg-[#131715] p-1">
+          <div className="flex rounded-full border border-line bg-card p-1">
             {[
               { id: 'distance', label: 'Smart Distance' },
               { id: 'range', label: 'Smart Range' },
@@ -191,17 +191,17 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
-                className={`min-h-[44px] flex-1 rounded-full text-xs font-semibold active:scale-[0.98] ${mode === item.id ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white/70'}`}
+                className={`min-h-[44px] flex-1 rounded-full text-xs font-semibold active:scale-[0.98] ${mode === item.id ? 'bg-turn text-[var(--on-accent)]' : 'text-muted'}`}
               >
                 {item.label}
               </button>
             ))}
           </div>
           {!anyShots && ranked.length > 0 ? (
-            <p className="text-sm text-white/70">{EMPTY_SHOTS}</p>
+            <p className="text-sm text-muted">{EMPTY_SHOTS}</p>
           ) : null}
           {ranked.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
+            <div className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">
               No clubs in the bag yet. Add one below.
             </div>
           ) : ranked.map((club) => {
@@ -212,23 +212,23 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
             const editing = editingId === rowId;
             const locked = Boolean(club.fitting_locked);
             return (
-              <article key={rowId} className="rounded-3xl border border-white/10 bg-[#131715] px-3 py-3">
+              <article key={rowId} className="rounded-3xl border border-line bg-card px-3 py-3">
                 <div className="flex min-h-[44px] items-center gap-3">
                   <div className="w-12 text-sm font-bold">{shortName(club)}</div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-white/50">Shots <span className="num-display text-white/80">{shots == null ? EM : shots}</span></div>
-                    <div className="mt-1 h-1.5 rounded-full bg-white/10">
-                      <div className="h-1.5 rounded-full bg-[#10B981]" style={{ width: `${width}%` }} />
+                    <div className="text-[11px] text-muted">Shots <span className="num-display text-muted">{shots == null ? EM : shots}</span></div>
+                    <div className="mt-1 h-1.5 rounded-full bg-elevated">
+                      <div className="h-1.5 rounded-full bg-turn" style={{ width: `${width}%` }} />
                     </div>
-                    <div className="num-display mt-1 text-[11px] text-white/60">{dispersion(club, distanceUnit)}</div>
+                    <div className="num-display mt-1 text-[11px] text-muted">{dispersion(club, distanceUnit)}</div>
                   </div>
                   {editing ? (
                     <div className="flex items-center gap-1">
-                      <button type="button" aria-label={`Decrease ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) - 1))}><Minus size={14} /></button>
+                      <button type="button" aria-label={`Decrease ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-line" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) - 1))}><Minus size={14} /></button>
                       <input
                         inputMode="decimal"
                         aria-label={`${shortName(club)} stock yardage`}
-                        className="h-11 w-16 rounded-xl border border-white/10 bg-[#0B0D0C] text-center text-sm font-bold tabular-nums"
+                        className="h-11 w-16 rounded-xl border border-line bg-canvas text-center text-sm font-bold tabular-nums"
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
                         onBlur={() => { saveCarry(club, draft); setEditingId(null); }}
@@ -239,7 +239,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
                           }
                         }}
                       />
-                      <button type="button" aria-label={`Increase ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) + 1))}><Plus size={14} /></button>
+                      <button type="button" aria-label={`Increase ${shortName(club)} stock yardage`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-line" onClick={() => saveCarry(club, String(Number(toDisplay(club.carry_yards)) + 1))}><Plus size={14} /></button>
                     </div>
                   ) : (
                     <div className="num-display text-xl font-bold tabular-nums">{yards == null ? EM : formatDistance(yards)}</div>
@@ -247,7 +247,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
                   <button
                     type="button"
                     aria-label={`Edit ${shortName(club)} stock yardage`}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/10"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-line"
                     onClick={() => {
                       setEditingId(rowId);
                       setDraft(toDisplay(club.carry_yards));
@@ -260,7 +260,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
                   type="button"
                   aria-pressed={locked}
                   onClick={() => commitBag(bag.map((item) => ((item.id || shortName(item)) === rowId ? { ...item, fitting_locked: !item.fitting_locked } : item)))}
-                  className={`mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${locked ? 'border-[#D4AF37] text-[#D4AF37]' : 'border-white/10 text-white/70'}`}
+                  className={`mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${locked ? 'border-gold text-gold' : 'border-line text-muted'}`}
                 >
                   <Lock size={12} />
                   {locked ? 'Fitting yardage locked' : 'Lock fitting yardage'}
@@ -268,7 +268,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
               </article>
             );
           })}
-          <details className="rounded-3xl border border-white/10 bg-[#131715] p-3">
+          <details className="rounded-3xl border border-line bg-card p-3">
             <summary className="min-h-[44px] cursor-pointer text-sm font-semibold">Add or edit clubs</summary>
             <StockBag clubs={bag} setClubs={(next) => commitBag(next)} />
           </details>
@@ -278,7 +278,7 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
       {tab === 'Performance' ? (
         <div className="space-y-3">
           {performance && (performance.score != null || performance.putts != null || performance.gir != null || performance.fir != null || performance.strokesGained != null) ? (
-            <section className="grid grid-cols-2 gap-2 rounded-3xl border border-white/10 bg-[#131715] p-3 text-sm">
+            <section className="grid grid-cols-2 gap-2 rounded-3xl border border-line bg-card p-3 text-sm">
               {performance.score != null ? <div>Score <span className="tabular-nums font-semibold">{performance.score}</span></div> : null}
               {performance.putts != null ? <div>Putts <span className="tabular-nums font-semibold">{performance.putts}</span></div> : null}
               {performance.gir != null ? <div>GIR <span className="tabular-nums font-semibold">{performance.gir}%</span></div> : null}
@@ -288,24 +288,24 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
             </section>
           ) : null}
           {!anyShots ? (
-            <p className="text-sm text-white/70">{EMPTY_SHOTS}</p>
+            <p className="text-sm text-muted">{EMPTY_SHOTS}</p>
           ) : null}
           {withSg.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/70">
+            <div className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">
               No strokes gained yet. Club strokes gained show up here after rounds log them.
             </div>
           ) : (
             <>
-              <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
-                <h2 className="text-sm font-bold text-[#10B981]">Your Weapons</h2>
+              <section className="rounded-3xl border border-line bg-card p-4">
+                <h2 className="text-sm font-bold text-turn">Your Weapons</h2>
                 <div className="mt-2 space-y-1">
                   {weapons.map((club) => <SgRow key={`weapon-${club.id}`} club={club} maxAbs={maxAbs} />)}
                 </div>
               </section>
-              <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+              <section className="rounded-3xl border border-line bg-card p-4">
                 <h2 className="text-sm font-bold text-[#EF4444]">Needs Attention</h2>
                 {attentionRows.length === 0 ? (
-                  <p className="mt-2 text-sm text-white/60">Not enough clubs with strokes gained to split a bottom three.</p>
+                  <p className="mt-2 text-sm text-muted">Not enough clubs with strokes gained to split a bottom three.</p>
                 ) : (
                   <div className="mt-2 space-y-1">
                     {attentionRows.map((club) => <SgRow key={`attn-${club.id}`} club={club} maxAbs={maxAbs} />)}

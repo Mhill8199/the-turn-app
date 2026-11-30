@@ -147,7 +147,7 @@ class SettingsCardBoundary extends React.Component {
   render() {
     if (this.state.failed) {
       return (
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-muted">
           {this.props.label || 'This section'} could not load. The rest of Settings is still available.
         </p>
       );
@@ -271,25 +271,25 @@ export default function AccountSettings({
   const indexText = indexLabel(safeProfile);
 
   return (
-    <div className="min-h-full space-y-4 bg-[#0B0D0C] pb-4 text-white">
+    <div className="min-h-full space-y-4 bg-canvas pb-4 text-ink">
       <button
         type="button"
         onClick={() => onBack?.()}
-        className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[#10B981]"
+        className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn"
       >
         ← Player
       </button>
-      <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <h2 className="text-sm font-semibold text-white">Golfer Status & Overview</h2>
+      <section className="rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-ink">Golfer Status & Overview</h2>
         {(gpsVerified || tourProStatus) ? (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {gpsVerified ? (
-              <span className="inline-flex min-h-[28px] items-center rounded-full border border-[#10B981] bg-[#10B981]/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+              <span className="inline-flex min-h-[28px] items-center rounded-full border border-turn bg-turn/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-turn">
                 Turn GPS Verified
               </span>
             ) : null}
             {tourProStatus ? (
-              <span className="inline-flex min-h-[28px] items-center rounded-full border border-[#D4AF37] bg-[#D4AF37]/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
+              <span className="inline-flex min-h-[28px] items-center rounded-full border border-gold bg-gold/15 px-2 text-[10px] font-semibold uppercase tracking-wider text-gold">
                 Tour Pro
               </span>
             ) : null}
@@ -306,52 +306,52 @@ export default function AccountSettings({
           </div>
         </div>
       </section>
-      <div className="rounded-3xl border border-white/10 bg-[#131715] p-4">
+      <div className="rounded-3xl border border-line bg-card p-4">
         <h1 className="text-lg font-bold">Settings</h1>
-        <p className="mt-1 text-sm text-white/70">{email}</p>
-        <p className="mt-1 text-xs uppercase tracking-wider text-white/40">{activeLanguage}</p>
+        <p className="mt-1 text-sm text-muted">{email}</p>
+        <p className="mt-1 text-xs uppercase tracking-wider text-muted">{activeLanguage}</p>
       </div>
 
-      <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <h2 className="text-sm font-semibold text-[#10B981]">Golfer Profile & Handicap</h2>
-        <label className="block text-xs text-white/60">
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-turn">Golfer Profile & Handicap</h2>
+        <label className="block text-xs text-muted">
           Display Name
           <input
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
             autoComplete="nickname"
-            className="mt-1 w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm text-white outline-none focus:border-[#10B981]"
+            className="mt-1 w-full min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm text-ink outline-none focus:border-turn"
           />
         </label>
-        <label className="block text-xs text-white/60">
+        <label className="block text-xs text-muted">
           Current Handicap Index
           <input
             inputMode="decimal"
             value={currentHandicap}
             onChange={(event) => setCurrentHandicap(event.target.value)}
             placeholder="Not set"
-            className="mt-1 w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums text-white outline-none focus:border-[#10B981]"
+            className="mt-1 w-full min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums text-ink outline-none focus:border-turn"
           />
         </label>
-        <label className="block text-xs text-white/60">
+        <label className="block text-xs text-muted">
           Target Handicap Goal
           <input
             inputMode="decimal"
             value={targetHandicap}
             onChange={(event) => setTargetHandicap(event.target.value)}
             placeholder="Not set"
-            className="mt-1 w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#0B0D0C] px-3 text-sm tabular-nums text-white outline-none focus:border-[#10B981]"
+            className="mt-1 w-full min-h-[44px] rounded-2xl border border-line bg-canvas px-3 text-sm tabular-nums text-ink outline-none focus:border-turn"
           />
         </label>
         <div>
-          <p className="text-xs text-white/60">Gender</p>
+          <p className="text-xs text-muted">Gender</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {GENDERS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setGender(item.id)}
-                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${gender === item.id ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${gender === item.id ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
               >
                 {item.label}
               </button>
@@ -359,14 +359,14 @@ export default function AccountSettings({
           </div>
         </div>
         <div>
-          <p className="text-xs text-white/60">Foursome Division</p>
+          <p className="text-xs text-muted">Foursome Division</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {divisions.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setDivision(item.id)}
-                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${division === item.id ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold ${division === item.id ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
               >
                 {item.label}
               </button>
@@ -377,42 +377,42 @@ export default function AccountSettings({
           type="button"
           disabled={saving}
           onClick={saveGoal}
-          className="min-h-[44px] w-full rounded-full bg-[#10B981] text-sm font-semibold text-[#0B0D0C] disabled:opacity-60"
+          className="min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)] disabled:opacity-60"
         >
           {saving ? 'Saving...' : 'Save Profile'}
         </button>
-        {notice ? <p className="text-sm text-[#10B981]">{notice}</p> : null}
+        {notice ? <p className="text-sm text-turn">{notice}</p> : null}
       </section>
 
-      <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
         <h2 className="text-sm font-semibold text-turn">Home Course</h2>
         <p className="text-sm text-ink">{homeLabel}</p>
         <p className="text-xs text-muted">{[home?.city, home?.state].filter(Boolean).join(', ')}</p>
         <button
           type="button"
           onClick={() => onOpenCourses?.()}
-          className="min-h-[44px] w-full rounded-full border border-[#10B981] text-sm font-semibold text-[#10B981]"
+          className="min-h-[44px] w-full rounded-full border border-turn text-sm font-semibold text-turn"
         >
           Change on Courses
         </button>
       </section>
 
-      <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <h2 className="text-sm font-semibold text-[#10B981]">App Preferences</h2>
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-turn">App Preferences</h2>
         <div>
-          <p className="text-xs text-white/60">Units</p>
+          <p className="text-xs text-muted">Units</p>
           <div className="mt-1 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => chooseUnit('yds')}
-              className={`min-h-[44px] rounded-full border px-3 text-sm font-semibold tabular-nums ${unit === 'yds' ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+              className={`min-h-[44px] rounded-full border px-3 text-sm font-semibold tabular-nums ${unit === 'yds' ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
             >
               Yards
             </button>
             <button
               type="button"
               onClick={() => chooseUnit('m')}
-              className={`min-h-[44px] rounded-full border px-3 text-sm font-semibold tabular-nums ${unit === 'm' ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+              className={`min-h-[44px] rounded-full border px-3 text-sm font-semibold tabular-nums ${unit === 'm' ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
             >
               Meters
             </button>
@@ -422,7 +422,7 @@ export default function AccountSettings({
           type="button"
           onClick={toggleDaylight}
           aria-pressed={daylightOn}
-          className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-3 text-sm font-semibold ${daylightOn ? 'border-[#10B981] bg-[#10B981] text-[#0B0D0C]' : 'border-white/10 bg-[#0B0D0C] text-white'}`}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-3 text-sm font-semibold ${daylightOn ? 'border-turn bg-turn text-[var(--on-accent)]' : 'border-line bg-canvas text-ink'}`}
         >
           {daylightOn ? <Sun size={16} /> : <Moon size={16} />}
           Daylight Mode
@@ -432,14 +432,14 @@ export default function AccountSettings({
         </SettingsCardBoundary>
       </section>
 
-      <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <h2 className="text-sm font-semibold text-[#10B981]">Account & Data</h2>
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-turn">Account & Data</h2>
         <SettingsCardBoundary label="Student pass">
           <button
             type="button"
             onClick={() => onOpenStudentPass?.()}
             aria-pressed={proAccess}
-            className="min-h-[44px] w-full rounded-full border border-white/10 bg-[#0B0D0C] px-4 text-sm font-semibold text-white"
+            className="min-h-[44px] w-full rounded-full border border-line bg-canvas px-4 text-sm font-semibold text-ink"
           >
             {studentActive ? 'Student Pass Active' : 'Student Pass'}
           </button>

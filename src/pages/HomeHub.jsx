@@ -207,11 +207,11 @@ function Ring({ label, value, color = '#10B981' }) {
             transform="rotate(-90 38 38)"
           />
         </svg>
-        <div className="num-display absolute inset-0 flex items-center justify-center text-sm text-white">
+        <div className="num-display absolute inset-0 flex items-center justify-center text-sm text-ink">
           {known ? `${value}%` : EM}
         </div>
       </div>
-      <div className="text-center text-[10px] font-semibold uppercase tracking-wider text-white/60">{label}</div>
+      <div className="text-center text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</div>
     </div>
   );
 }
@@ -414,7 +414,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
   const fewestPutts = withPutts.length ? withPutts.reduce((best, round) => (round.putts < best.putts ? round : best)) : null;
   const longestPutt = rounds.reduce((best, round) => (round.longest != null && (best == null || round.longest > best) ? round.longest : best), null);
   const segments = [
-    { key: 'Eagle', count: buckets.eagle, color: '#10B981' },
+    { key: 'Eagle', count: buckets.eagle, color: 'var(--accent-emerald)' },
     { key: 'Birdie', count: buckets.birdie, color: '#6EE7B7' },
     { key: 'Par', count: buckets.par, color: '#A1A1AA' },
     { key: 'Bogey', count: buckets.bogey, color: '#FACC15' },
@@ -428,14 +428,14 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
   };
 
   return (
-    <div className="space-y-3 pb-4 text-white">
-      <div className="flex rounded-full bg-[#131715] p-1" role="tablist" aria-label="Player">
+    <div className="space-y-3 pb-4 text-ink">
+      <div className="flex rounded-full bg-card p-1" role="tablist" aria-label="Player">
         <button
           type="button"
           role="tab"
           aria-selected={playerView === 'overview'}
           onClick={() => setPlayerView('overview')}
-          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'overview' ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white/70'}`}
+          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'overview' ? 'bg-turn text-[var(--on-accent)]' : 'text-muted'}`}
         >
           Overview
         </button>
@@ -444,7 +444,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           role="tab"
           aria-selected={playerView === 'previous'}
           onClick={() => setPlayerView('previous')}
-          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'previous' ? 'bg-[#10B981] text-[#0B0D0C]' : 'text-white/70'}`}
+          className={`min-h-[44px] flex-1 rounded-full text-sm font-semibold active:scale-[0.99] ${playerView === 'previous' ? 'bg-turn text-[var(--on-accent)]' : 'text-muted'}`}
         >
           Previous Rounds <span className="tabular-nums">{completedCount}</span>
         </button>
@@ -458,7 +458,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         <button
           type="button"
           onClick={() => onOpenAccount?.('account')}
-          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#131715] active:scale-[0.98]"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-line bg-card active:scale-[0.98]"
           aria-label="Settings"
         >
           <Settings size={18} />
@@ -474,18 +474,18 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           }
           setSetupOpen(true);
         }}
-        className="flex w-full min-h-[60px] flex-col items-center justify-center rounded-3xl bg-[#10B981] px-4 py-2 font-extrabold text-lg tracking-tight text-[#0B0D0C] shadow-[0_12px_32px_-8px_rgba(16,185,129,0.45)] transition-all hover:bg-[#0EA572] active:scale-[0.98]"
+        className="flex w-full min-h-[60px] flex-col items-center justify-center rounded-3xl bg-turn px-4 py-2 font-extrabold text-lg tracking-tight text-[var(--on-accent)] shadow-[0_12px_32px_-8px_rgba(16,185,129,0.45)] transition-all hover:brightness-95 active:scale-[0.98]"
       >
         <span className="flex items-center gap-2">
           <Play size={20} strokeWidth={2.75} fill="currentColor" aria-hidden="true" />
           Start Round
         </span>
         {imminent ? (
-          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[#0B0D0C] tabular-nums">
+          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[var(--on-accent)] tabular-nums">
             {imminent.courseName} · {imminent.teeLabel}
           </span>
         ) : (
-          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[#0B0D0C]">
+          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[var(--on-accent)]">
             Choose Course & Tees
           </span>
         )}
@@ -494,7 +494,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         <button
           type="button"
           onClick={() => setSetupOpen(true)}
-          className="min-h-[44px] w-full text-center text-sm font-semibold text-[#10B981] active:scale-[0.98]"
+          className="min-h-[44px] w-full text-center text-sm font-semibold text-turn active:scale-[0.98]"
         >
           Switch course or tees
         </button>
@@ -506,37 +506,37 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         <button
           type="button"
           onClick={onPlayRound}
-          className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] px-4 text-left text-sm active:scale-[0.98]"
+          className="min-h-[44px] w-full rounded-3xl border border-line bg-card px-4 text-left text-sm active:scale-[0.98]"
         >
-          <span className="font-semibold text-[#10B981]">Round in progress</span>
-          <span className="mt-0.5 block text-white/70">{courseName || 'Open Start Round to keep scoring'}</span>
+          <span className="font-semibold text-turn">Round in progress</span>
+          <span className="mt-0.5 block text-muted">{courseName || 'Open Start Round to keep scoring'}</span>
         </button>
       ) : null}
 
-      <section className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0B0D0C] to-[#0F291E] p-4">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/70">Scoring Average</div>
+      <section className="rounded-3xl border border-line bg-card p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Scoring Average</div>
         <div className="mt-1 flex items-end justify-between gap-3">
-          <div className="num-display text-6xl font-semibold leading-none tracking-tight text-white">{average == null ? EM : average.toFixed(1)}</div>
+          <div className="num-display text-6xl font-semibold leading-none tracking-tight text-ink">{average == null ? EM : average.toFixed(1)}</div>
           <div className="text-right text-sm">
-            <div className={`num-display ${trend == null ? 'text-white/70' : trend <= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>{formatDelta(trend)}</div>
-            <div className="text-[11px] text-white/50">Trend</div>
+            <div className={`num-display ${trend == null ? 'text-muted' : trend <= 0 ? 'text-turn' : 'text-[#EF4444]'}`}>{formatDelta(trend)}</div>
+            <div className="text-[11px] text-muted">Trend</div>
           </div>
         </div>
         {average == null ? (
           <div className="mt-2 space-y-1">
-            <p className="text-sm text-white/80">No scoring average yet.</p>
-            <p className="num-display text-sm text-white/80">
+            <p className="text-sm text-muted">No scoring average yet.</p>
+            <p className="num-display text-sm text-muted">
               {goalLabel ? `Your goal is ${goalLabel}.` : 'Set a target handicap when you have a scoring average to measure.'}
             </p>
           </div>
         ) : (
-          <p className="num-display mt-2 text-sm text-white/80">
+          <p className="num-display mt-2 text-sm text-muted">
             {goalLabel
               ? `You're ${Math.abs(average - target).toFixed(1)} strokes away from your goal of ${goalLabel}`
               : 'No target handicap yet.'}
           </p>
         )}
-        <p className="mt-1 text-[11px] text-white/50">
+        <p className="mt-1 text-[11px] text-muted">
           {fullRounds.length ? 'Average of logged 18-hole cards.' : 'No full 18-hole rounds yet.'}
         </p>
         <button
@@ -549,18 +549,19 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           <ChevronDown size={16} className={roundsOpen ? 'rotate-180' : ''} />
         </button>
         {roundsOpen ? (
-          <div className="space-y-2 border-t border-white/10 pt-2">
+          <div className="space-y-2 border-t border-line pt-2">
             {rounds.length === 0 ? (
-              <p className="text-sm text-white/60">No rounds yet</p>
+              <p className="text-sm text-muted">No rounds yet</p>
             ) : rounds.map((round) => (
               <div key={round.id} className="flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{round.name}</div>
-                  <div className="text-[11px] text-white/50">{round.holes} holes logged</div>
+                  <div className="text-[11px] text-muted">{[round.city, round.state].filter(Boolean).join(', ')}</div>
+                  <div className="text-[11px] text-muted">{round.holes} holes logged</div>
                 </div>
                 <div className="num-display shrink-0 text-right">
                   <div>{round.strokes}</div>
-                  <div className="text-[11px] text-white/50">{round.putts == null ? EM : `${round.putts} putts`}</div>
+                  <div className="text-[11px] text-muted">{round.putts == null ? EM : `${round.putts} putts`}</div>
                 </div>
               </div>
             ))}
@@ -568,8 +569,8 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         ) : null}
       </section>
 
-      <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Strokes Gained</div>
+      <section className="rounded-3xl border border-line bg-card p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Strokes Gained</div>
         {proAccess ? (
         <>
         <div className="mt-3 grid grid-cols-4 gap-2">
@@ -579,14 +580,14 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
             const width = value == null ? 0 : Math.min(100, Math.abs(value) * 40);
             return (
               <div key={key}>
-                <div className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-white/70">
+                <div className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-muted">
                   {key}
                   {focus === key ? (
-                    <span className="rounded-full bg-[#10B981] px-1.5 py-px text-[8px] font-bold text-[#0B0D0C]">FOCUS</span>
+                    <span className="rounded-full bg-turn px-1.5 py-px text-[8px] font-bold text-[var(--on-accent)]">FOCUS</span>
                   ) : null}
                 </div>
                 <div className="num-display mt-1 text-sm">{formatDelta(value)}</div>
-                <div className="mt-1 h-1.5 rounded-full bg-white/10">
+                <div className="mt-1 h-1.5 rounded-full bg-elevated">
                   <div className="h-1.5 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
                 </div>
               </div>
@@ -594,31 +595,31 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           })}
         </div>
         {Object.values(sg).every((value) => value == null) ? (
-          <p className="mt-3 text-xs text-white/50">No strokes gained yet.</p>
+          <p className="mt-3 text-xs text-muted">No strokes gained yet.</p>
         ) : null}
         </>
         ) : (
           <button
             type="button"
             onClick={() => onOpenPaywall?.('Advanced Strokes Gained')}
-            className="mt-3 min-h-[44px] w-full rounded-2xl border border-white/10 text-sm font-semibold"
+            className="mt-3 min-h-[44px] w-full rounded-2xl border border-line text-sm font-semibold"
           >
             Advanced Strokes Gained
           </button>
         )}
       </section>
 
-      <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Where to Focus</div>
+      <section className="rounded-3xl border border-line bg-card p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Where to Focus</div>
         <div className="mt-1 text-lg font-bold">{focus || 'No rounds yet'}</div>
-        <div className="mt-2 h-2 rounded-full bg-white/10">
-          <div className="h-2 rounded-full bg-[#10B981]" style={{ width: `${focusMetric == null ? 0 : focusMetric}%` }} />
+        <div className="mt-2 h-2 rounded-full bg-elevated">
+          <div className="h-2 rounded-full bg-turn" style={{ width: `${focusMetric == null ? 0 : focusMetric}%` }} />
         </div>
-        <p className="mt-1 text-[11px] text-white/50">
+        <p className="mt-1 text-[11px] text-muted">
           {focusMetric == null ? 'Upside shows up after logged holes.' : `${focusMetric}% from logged holes`}
         </p>
         <div className="mt-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Mental Game</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Mental Game</div>
           <div className="mt-2 flex gap-2">
             <Ring label="Bounce Back %" value={mental.bounce} color="#10B981" />
             <Ring label="Repeat Bad Hole %" value={mental.repeat} color="#EF4444" />
@@ -626,28 +627,28 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
         </div>
       </section>
 
-      <section className="rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">Career Highlights</div>
+      <section className="rounded-3xl border border-line bg-card p-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-gold">Career Highlights</div>
         <ul className="mt-2 space-y-2 text-sm">
           <li className="flex items-center gap-2">
-            <Trophy size={14} className="text-[#D4AF37]" />
+            <Trophy size={14} className="text-gold" />
             <span className="flex-1">Fewest Putts</span>
             <span className="num-display">{fewestPutts ? `${fewestPutts.putts}` : EM}</span>
           </li>
           <li className="flex items-center gap-2">
-            <Trophy size={14} className="text-[#D4AF37]" />
+            <Trophy size={14} className="text-gold" />
             <span className="flex-1">Best 18-Hole Round</span>
             <span className="num-display">{best18 ? best18.strokes : EM}</span>
           </li>
           <li className="flex items-center gap-2">
-            <Trophy size={14} className="text-[#D4AF37]" />
+            <Trophy size={14} className="text-gold" />
             <span className="flex-1">Longest Putt</span>
             <span className="num-display">{longestPutt == null ? EM : `${Math.round(longestPutt)} ft`}</span>
           </li>
         </ul>
-        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-white/60">Scoring Breakdown</div>
+        <div className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">Scoring Breakdown</div>
         {bucketTotal === 0 ? (
-          <p className="mt-2 text-sm text-white/60">No rounds yet</p>
+          <p className="mt-2 text-sm text-muted">No rounds yet</p>
         ) : (
           <>
             <div className="mt-2 flex h-3 overflow-hidden rounded-full">
@@ -655,7 +656,7 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
                 <div key={segment.key} style={{ width: `${(segment.count / bucketTotal) * 100}%`, backgroundColor: segment.color }} />
               ))}
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-white/70">
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
               {segments.map((segment) => (
                 <span key={segment.key} className="num-display">
                   <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: segment.color }} />

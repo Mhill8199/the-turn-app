@@ -52,7 +52,7 @@ function SmartGlassesHud({ clubs }) {
           >
             -5
           </button>
-          <div className="text-6xl font-extrabold text-white tabular-nums">{targetYards}y</div>
+          <div className="text-6xl font-extrabold text-ink tabular-nums">{targetYards}y</div>
           <button
             type="button"
             onClick={() => setTargetYards((y) => Math.min(320, y + 5))}
@@ -64,7 +64,7 @@ function SmartGlassesHud({ clubs }) {
 
         <div className="p-5 rounded-3xl border-2 border-emerald-500 bg-emerald-950/30 space-y-2">
           <div className="text-xs uppercase tracking-widest text-amber-400">Recommended Club</div>
-          <div className="text-4xl font-black text-white">{best?.club_type}</div>
+          <div className="text-4xl font-black text-ink">{best?.club_type}</div>
           <div className="text-sm text-emerald-300 tabular-nums">
             Stock {best?.carry_yards}y Carry • {best?.total_yards}y Total • {best?.shot_shape || 'Straight'}
           </div>
@@ -365,7 +365,7 @@ const handleStartCheckout = async () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B0D0C] text-white">
+      <div className="min-h-screen flex items-center justify-center bg-canvas text-ink">
         <p className="text-2xl font-bold tracking-tight">THE TURN</p>
       </div>
     );
@@ -503,7 +503,7 @@ const handleStartCheckout = async () => {
   const leadClub = clubs[1] || clubs[0];
 
   return (
-    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#0B0D0C] pb-[env(safe-area-inset-bottom)] text-white">
+    <div className="min-h-screen max-w-md mx-auto flex flex-col bg-canvas pb-[env(safe-area-inset-bottom)] text-ink">
       {!isRoundActive && activeTab !== 'play' ? (
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur-xl">
           <span className="text-sm font-bold tracking-tight text-ink">THE TURN</span>
@@ -767,7 +767,7 @@ const handleStartCheckout = async () => {
               <button type="button" onClick={() => setWearableOpen(false)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center" aria-label="Close wearable preview"><X size={18} /></button>
             </div>
 
-            <div className="p-4 rounded-2xl border space-y-1.5" style={{ backgroundColor: '#0B0D0C', borderColor: '#2B352F', color: '#F3F4F1' }}>
+            <div className="p-4 rounded-2xl border space-y-1.5" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: '#2B352F', color: '#F3F4F1' }}>
               <div className="flex items-center justify-between text-[11px] text-emerald-400 font-mono">
                 <span className="flex items-center gap-1"><Watch size={13} /> APPLE WATCH • LIVE ACTIVITY</span>
                 <span>HOLE 4</span>
@@ -776,7 +776,7 @@ const handleStartCheckout = async () => {
               <div className="text-xs text-zinc-400">Leaves 148y approach • Favor left-center fairway</div>
             </div>
 
-            <div className="p-4 rounded-2xl border space-y-1.5" style={{ backgroundColor: '#0B0D0C', borderColor: '#2B352F', color: '#F3F4F1' }}>
+            <div className="p-4 rounded-2xl border space-y-1.5" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: '#2B352F', color: '#F3F4F1' }}>
               <div className="flex items-center justify-between text-[11px] text-emerald-400 font-mono">
                 <span className="flex items-center gap-1"><Glasses size={13} /> META RAY-BAN • VOICE & HUD</span>
                 <a href="/hud" className="underline">OPEN /HUD</a>
@@ -800,7 +800,7 @@ const handleStartCheckout = async () => {
                 <button
                   type="button"
                   onClick={handleCopyWearableToken}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 shrink-0"
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-ink flex items-center gap-1.5 shrink-0"
                   style={{ backgroundColor: 'var(--accent-emerald)' }}
                 >
                   {tokenCopied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy Wearable Token</>}
@@ -917,7 +917,7 @@ const handleStartCheckout = async () => {
                 type="button"
                 disabled={checkoutLoading}
                 onClick={handleStartCheckout}
-                className="flex-1 py-3 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-1.5"
+                className="flex-1 py-3 rounded-xl font-semibold text-sm text-ink flex items-center justify-center gap-1.5"
                 style={{ backgroundColor: 'var(--accent-emerald)' }}
               >
                 {checkoutLoading ? (
@@ -954,7 +954,7 @@ const handleStartCheckout = async () => {
 
       {!isRoundActive ? (
         <nav className="fixed bottom-4 inset-x-4 z-40 pb-[env(safe-area-inset-bottom)]">
-          <div className="mx-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-white/10 bg-[#131715]/95 px-1.5 py-1 shadow-lg backdrop-blur-xl">
+          <div className="mx-auto flex w-full max-w-md items-stretch gap-0.5 rounded-full border border-line bg-card/95 px-1.5 py-1 shadow-lg backdrop-blur-xl">
             {[
               { id: 'player', label: 'Player', icon: UserRound },
               { id: 'clubs', label: 'Clubs', icon: Briefcase },
@@ -969,12 +969,12 @@ const handleStartCheckout = async () => {
                   type="button"
                   onClick={() => goTo(tab.id, tab.id === 'social' ? 'tees' : undefined)}
                   className={`flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-tight active:scale-[0.98] ${
-                    active ? 'text-[#10B981]' : 'text-white/55'
+                    active ? 'text-turn' : 'text-muted'
                   }`}
                 >
                   <Icon size={16} />
                   <span className="max-w-full truncate">{tab.label}</span>
-                  {active ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-[#10B981]" /> : null}
+                  {active ? <span className="mt-0.5 h-0.5 w-4 rounded-full bg-turn" /> : null}
                 </button>
               );
             })}

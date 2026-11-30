@@ -271,8 +271,8 @@ export default function CoursesHub({
   };
 
   return (
-    <div className="space-y-3 pb-4 text-white">
-      <div className="flex border-b border-white/10" role="tablist">
+    <div className="space-y-3 pb-4 text-ink">
+      <div className="flex border-b border-line" role="tablist">
         {['List', 'Map'].map((name) => (
           <button
             key={name}
@@ -280,7 +280,7 @@ export default function CoursesHub({
             role="tab"
             aria-selected={tab === name}
             onClick={() => setTab(name)}
-            className={`min-h-[44px] flex-1 text-sm font-semibold ${tab === name ? 'text-white shadow-[inset_0_-2px_0_#10B981]' : 'text-white/50'}`}
+            className={`min-h-[44px] flex-1 text-sm font-semibold ${tab === name ? 'text-ink shadow-[inset_0_-2px_0_#10B981]' : 'text-muted'}`}
           >
             {name}
           </button>
@@ -289,7 +289,7 @@ export default function CoursesHub({
 
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#10B981]" />
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-turn" />
           <input
             type="text"
             placeholder="City, state, or course name"
@@ -298,43 +298,43 @@ export default function CoursesHub({
               if (controlled) onQuery?.(event.target.value);
               else setLocalQuery(event.target.value);
             }}
-            className="min-h-[44px] w-full rounded-3xl border border-white/10 bg-[#131715] pl-9 pr-3 text-sm text-white placeholder:text-white/40"
+            className="min-h-[44px] w-full rounded-3xl border border-line bg-card pl-9 pr-3 text-sm text-ink placeholder:text-muted"
           />
         </div>
         <button
           type="button"
           onClick={locate}
           disabled={busy}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-[#10B981] px-3 text-xs font-semibold text-[#0B0D0C] active:scale-[0.98]"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-turn px-3 text-xs font-semibold text-[var(--on-accent)] active:scale-[0.98]"
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />}
           Near Me
         </button>
       </div>
-      {status ? <p className="text-[11px] font-mono tabular-nums text-[#10B981]">{status}</p> : null}
+      {status ? <p className="text-[11px] font-mono tabular-nums text-turn">{status}</p> : null}
 
       {tab === 'List' ? (
         <div className="space-y-2">
           <button
             type="button"
             onClick={onAddCustom}
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-white/10 text-sm font-semibold text-[#10B981] active:scale-[0.98]"
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-line text-sm font-semibold text-turn active:scale-[0.98]"
           >
             Add Custom Course
           </button>
           <button
             type="button"
             onClick={() => setScheduleOpen(true)}
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-[#10B981] text-sm font-semibold text-[#10B981] active:scale-[0.98]"
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-3xl border border-turn text-sm font-semibold text-turn active:scale-[0.98]"
           >
             Schedule Future Round
           </button>
           {creatorForm}
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-white/50">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
             {trimmed.length >= 2 ? 'Search results' : 'Nearest courses'}
           </div>
           {browseRows.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-[#131715] p-4 text-sm text-white/60">
+            <div className="rounded-3xl border border-line bg-card p-4 text-sm text-muted">
               {busy ? 'Looking up courses...' : 'Type a city or course, or tap Near Me.'}
             </div>
           ) : browseRows.map((course, index) => {
@@ -346,31 +346,31 @@ export default function CoursesHub({
             return (
               <article
                 key={`${course.publicId || 'pub'}-${course.id || 'id'}-${course.lat ?? 'lat'}-${course.lon ?? 'lon'}-${index}`}
-                className="flex items-center gap-2 rounded-3xl border border-white/10 bg-[#131715] p-3"
+                className="flex items-center gap-2 rounded-3xl border border-line bg-card p-3"
               >
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-semibold leading-snug">{course.name}</h2>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
-                    {place ? <span className="text-[11px] text-white/60">{place}</span> : null}
+                    {place ? <span className="text-[11px] text-muted">{place}</span> : null}
                     {distance ? (
-                      <span className="num-display rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10B981]">{distance}</span>
+                      <span className="num-display rounded-full bg-turn/15 px-2 py-0.5 text-[10px] font-semibold text-turn">{distance}</span>
                     ) : null}
                     {holes != null ? (
-                      <span className="text-[10px] tabular-nums text-white/40">{holes} holes</span>
+                      <span className="text-[10px] tabular-nums text-muted">{holes} holes</span>
                     ) : null}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => saveHomeCourse(course)}
-                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-[#D4AF37]' : 'border border-[#D4AF37] text-[#D4AF37]'}`}
+                  className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-semibold active:scale-[0.98] ${homeRow ? 'text-gold' : 'border border-gold text-gold'}`}
                 >
                   {homeRow ? '★ Home' : 'Set Home'}
                 </button>
                 <button
                   type="button"
                   onClick={() => onPlay?.(course)}
-                  className="min-h-[44px] shrink-0 rounded-full bg-[#10B981] px-3 text-sm font-semibold text-[#0B0D0C] active:scale-[0.98]"
+                  className="min-h-[44px] shrink-0 rounded-full bg-turn px-3 text-sm font-semibold text-[var(--on-accent)] active:scale-[0.98]"
                 >
                   Play
                 </button>
@@ -379,40 +379,40 @@ export default function CoursesHub({
           })}
         </div>
       ) : (
-        <div className="relative h-[70vh] overflow-hidden rounded-3xl border border-white/10 bg-[#0B0D0C]">
+        <div className="relative h-[70vh] overflow-hidden rounded-3xl border border-line bg-canvas">
           <CourseCatalogMap points={plotted} active={tab === 'Map'} />
-          <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-[#10B981]/40 bg-[#131715]/90 px-3 py-2 text-[11px] font-bold tracking-wider text-[#10B981] backdrop-blur-xl">
+          <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-turn/40 bg-card/90 px-3 py-2 text-[11px] font-bold tracking-wider text-turn backdrop-blur-xl">
             <span className="num-display">{passport.played.length}</span> COURSES
           </div>
           <div className="absolute inset-x-0 bottom-0 flex gap-3 overflow-x-auto px-3 pb-3 snap-x snap-mandatory">
             {passport.played.length === 0 ? (
-              <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#10B981] bg-[#131715]/95 p-3 backdrop-blur-xl">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
-                <p className="mt-1 text-sm text-white/70">No rounds yet</p>
+              <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-turn bg-card/95 p-3 backdrop-blur-xl">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-turn">Your Passport</div>
+                <p className="mt-1 text-sm text-muted">No rounds yet</p>
               </article>
             ) : passport.played.map((course) => (
-              <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#10B981] bg-[#131715]/95 p-3 backdrop-blur-xl">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">Your Passport</div>
+              <article key={course.id} className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-turn bg-card/95 p-3 backdrop-blur-xl">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-turn">Your Passport</div>
                 <h3 className="mt-1 truncate text-sm font-semibold">{course.name}</h3>
-                <p className="text-[11px] text-white/60">{course.place || EM}</p>
-                <p className="num-display mt-1 text-xs text-white/80">{course.holes} holes logged</p>
+                <p className="text-[11px] text-muted">{course.place || EM}</p>
+                <p className="num-display mt-1 text-xs text-muted">{course.holes} holes logged</p>
               </article>
             ))}
-            <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-[#D4AF37] bg-[#131715] p-3">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">Home Turf</div>
+            <article className="min-h-[44px] w-[78%] shrink-0 snap-start rounded-3xl border border-gold bg-card p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gold">Home Turf</div>
               {turf ? (
                 <>
                   <h3 className="mt-1 truncate text-sm font-semibold">{turf.name}</h3>
-                  <p className="text-[11px] text-white/60">{[turf.city, turf.state].filter(Boolean).join(', ') || EM}</p>
+                  <p className="text-[11px] text-muted">{[turf.city, turf.state].filter(Boolean).join(', ') || EM}</p>
                   {!savedHome && passport.mostPlayed ? (
-                    <p className="mt-1 text-[10px] text-white/45">Most played</p>
+                    <p className="mt-1 text-[10px] text-muted">Most played</p>
                   ) : null}
                 </>
               ) : (
                 <button
                   type="button"
                   onClick={() => setTab('List')}
-                  className="mt-1 min-h-[44px] text-left text-sm font-semibold text-[#D4AF37]"
+                  className="mt-1 min-h-[44px] text-left text-sm font-semibold text-gold"
                 >
                   Set Home Course
                 </button>
