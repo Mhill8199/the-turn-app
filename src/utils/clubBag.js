@@ -1,14 +1,58 @@
 import { supabase } from '../lib/supabase';
 
+/** Current bag, including optional make and model on every club and putter. */
+export const BAG_STORAGE_KEY = 'the_turn_club_bag_v1';
+/** Previous bag key. Still written so older screens and saved bags keep loading. */
 export const BAG_KEY = 'the-turn-bag';
 export const BAG_REV_KEY = 'the-turn-bag-rev';
 export const PERFORMANCE_KEY = 'the-turn-club-performance';
 export const BAG_EVENT = 'the-turn-bag-updated';
 const SETTLED_KEY = 'the-turn-settled-rounds';
 
+export const CLUB_MAKES = [
+  'Titleist',
+  'TaylorMade',
+  'Callaway',
+  'Ping',
+  'Cobra',
+  'Mizuno',
+  'Cleveland',
+  'Srixon',
+  'Scotty Cameron',
+  'Odyssey',
+  'Bettinardi',
+  'L.A.B. Golf',
+];
+
 function finite(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function optionalText(value) {
+  if (value == null) return '';
+  return String(value);
+}
+
+export function normalizeClub(club) {
+  if (!club || typeof club !== 'object') return club;
+  return {
+    ...club,
+    make: optionalText(club.make),
+    model: optionalText(club.model),
+  };
+}
+
+export function normalizeBag(clubs) {
+  return Array.isArray(clubs) ? clubs.map((club) => normalizeClub(club)) : [];
+}
+
+/** "Titleist · Vokey SM9 60°", or whichever of make / model is set. */
+export function clubMakeModel(club) {
+  const make = optionalText(club?.make).trim();
+  const model = optionalText(club?.model).trim();
+  if (make && model) return `${make} \u00B7 ${model}`;
+  return make || model;
 }
 
 function readJson(key, fallback) {
@@ -22,8 +66,28 @@ function readJson(key, fallback) {
 }
 
 export function readBag() {
-  const bag = readJson(BAG_KEY, []);
-  return Array.isArray(bag) ? bag : [];
+  const current = readJson(BAG_STORAGE_KEY, null);
+  if (Array.isArray(current)) return normalizeBag(current);
+  const legacy = readJson(BAG_KEY, null);
+  if (Array.isArray(legacy)) return normalizeBag(legacy);
+  return [];
+}
+
+/** Writes both bag keys. Does not dispatch or call the network. */
+export function mirrorBagLocal(clubs) {
+  const next = normalizeBag(clubs);
+  const serialized = JSON.stringify(next);
+  try {
+    localStorage.setItem(BAG_STORAGE_KEY, serialized);
+  } catch {
+    // Private mode keeps the bag in React state.
+  }
+  try {
+    localStorage.setItem(BAG_KEY, serialized);
+  } catch {
+    // The v1 key above is the source of truth when the legacy key cannot be written.
+  }
+  return next;
 }
 
 export function readPerformance() {
@@ -125,13 +189,12 @@ function rememberRound(roundId) {
 }
 
 export function writeBag(clubs, { userId, performance } = {}) {
-  const next = Array.isArray(clubs) ? clubs : [];
+  const next = mirrorBagLocal(clubs);
   try {
-    localStorage.setItem(BAG_KEY, JSON.stringify(next));
     localStorage.setItem(BAG_REV_KEY, String(Date.now()));
     if (performance) localStorage.setItem(PERFORMANCE_KEY, JSON.stringify(performance));
   } catch {
-    // Private mode keeps the bag in React state.
+    // The bag JSON is already on the v1 key when this secondary write fails.
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(BAG_EVENT, { detail: next }));
@@ -143,9 +206,17 @@ export function writeBag(clubs, { userId, performance } = {}) {
 async function persistRemote(clubs, userId, performance) {
   if (!userId || !supabase) return;
   try {
-    const patch = { club_distances: clubs };
+    const patch = { id: userId, club_distances: clubs };
     if (performance) patch.club_performance = performance;
-    await supabase.from('profiles').update(patch).eq('id', userId);
+    const upserted = await supabase.from('profiles').upsert(patch, { onConflict: 'id' });
+    if (upserted?.error) {
+      const updatePatch = { club_distances: clubs };
+      if (performance) updatePatch.club_performance = performance;
+      const updated = await supabase.from('profiles').update(updatePatch).eq('id', userId);
+      if (updated?.error && performance) {
+        await supabase.from('profiles').update({ club_distances: clubs }).eq('id', userId);
+      }
+    }
   } catch {
     // Local yardages stay in place when the profile write fails.
   }
@@ -158,8 +229,18 @@ async function persistRemote(clubs, userId, performance) {
       if (finite(club.shot_count) != null) patch.shot_count = club.shot_count;
       if (typeof club.fitting_locked === 'boolean') patch.fitting_locked = club.fitting_locked;
       if (finite(club.strokes_gained) != null) patch.strokes_gained = club.strokes_gained;
+      if (club.make != null) patch.make = optionalText(club.make);
+      if (club.model != null) patch.model = optionalText(club.model);
       if (!Object.keys(patch).length) continue;
-      await supabase.from('golf_clubs').update(patch).eq('id', club.id).eq('user_id', userId);
+      const updated = await supabase.from('golf_clubs').update(patch).eq('id', club.id).eq('user_id', userId);
+      if (updated?.error && (patch.make != null || patch.model != null)) {
+        const yardageOnly = { ...patch };
+        delete yardageOnly.make;
+        delete yardageOnly.model;
+        if (Object.keys(yardageOnly).length) {
+          await supabase.from('golf_clubs').update(yardageOnly).eq('id', club.id).eq('user_id', userId);
+        }
+      }
     }
   } catch {
     // A missing column must not wipe the local bag.
