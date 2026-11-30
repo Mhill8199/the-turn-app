@@ -207,14 +207,7 @@ function courseDistanceLabel(course, origin, formatDistance) {
 }
 
 function explicitPlace(course) {
-  const city = String(course?.city || '').trim();
-  const state = String(course?.state || '').trim();
-  if ((!city && !state) || city === 'Location Pending') return 'Location Pending';
-  if (!state) return city;
-  if (!city) return state;
-  const suffix = new RegExp(`[,\\s]+${state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-  const bare = city.replace(suffix, '').trim();
-  return `${bare || city}, ${state}`;
+  return placeLabel(course);
 }
 
 function courseDistancePill(course, origin, distanceUnit) {
@@ -259,9 +252,9 @@ function uniqueByPublicIdentity(courses) {
   const seen = new Set();
   for (const course of courses || []) {
     if (!course || typeof course !== 'object') continue;
-    const publicId = course.publicId ? String(course.publicId) : '';
-    const id = course.id ? String(course.id) : '';
-    const key = publicId ? `public:${publicId}` : (id ? `id:${id}` : '');
+    const courseId = String(course.course_id || course.courseId || course.publicId || course.id || '');
+    const layout = String(course.layoutName || course.name || '').trim().toLowerCase();
+    const key = courseId || layout ? `${courseId}|${layout}` : '';
     if (key) {
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1864,7 +1857,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           >
             <span className="block text-sm font-bold text-white truncate">{activeCourse.name}</span>
             <span className="block text-[11px] text-white/60 truncate tabular-nums">
-              {[placeLabel(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}
+              {[explicitPlace(activeCourse), courseDistanceLabel(activeCourse, gpsOrigin, formatDistance)].filter(Boolean).join(' · ') || 'Choose a course'}
             </span>
           </button>
 

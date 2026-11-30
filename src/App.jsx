@@ -504,19 +504,28 @@ const handleStartCheckout = async () => {
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col bg-[#0B0D0C] pb-[env(safe-area-inset-bottom)] text-white">
-      {activeTab !== 'play' && activeTab !== 'player' && !isRoundActive ? (
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/10 bg-[#0B0D0C]/90 px-4 py-2 backdrop-blur-md">
-          <span className="text-sm font-bold tracking-tight">THE TURN</span>
+      {!isRoundActive && activeTab !== 'play' ? (
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur-xl">
+          <span className="text-sm font-bold tracking-tight text-ink">THE TURN</span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggleDistanceUnit}
-              className={`min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/10 bg-[#131715] px-3 text-[11px] font-semibold active:scale-[0.98] ${tabularNumsClass}`}
+              className={`inline-flex min-h-[44px] items-center justify-center rounded-full border border-line bg-card px-3 text-[11px] font-semibold text-ink active:scale-[0.98] ${tabularNumsClass}`}
               aria-label={distanceUnit === 'yds' ? 'Distance unit yards. Switch to meters' : 'Distance unit meters. Switch to yards'}
             >
               {distanceUnit === 'yds' ? 'Yds' : 'Meters'}
             </button>
             <LanguageSelector />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-pressed={theme === 'light'}
+              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-line bg-card text-ink active:scale-[0.98]"
+            >
+              {theme === 'light' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
           </div>
         </header>
       ) : null}

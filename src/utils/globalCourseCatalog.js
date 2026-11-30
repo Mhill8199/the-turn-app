@@ -198,39 +198,40 @@ function mergeCourseRecords(primary, incoming) {
   });
 }
 
+function courseDedupeKey(course) {
+  const id = String(
+    course?.course_id || course?.courseId || course?.golf_intel_id || course?.publicId || course?.osmId || course?.id || ''
+  ).trim().toLowerCase();
+  const layout = normalizeCourseName(course?.layoutName || course?.name || '');
+  if (id && layout) return `${id}|${layout}`;
+  if (id) return id;
+  return layout ? `layout|${layout}` : '';
+}
+
 export function dedupeCourses(courses) {
   const result = [];
+  const indexByKey = new Map();
   const list = Array.isArray(courses) ? courses : [];
   list.forEach((raw) => {
     const course = sanitizeCourse(raw);
     if (!course) return;
-    const osmId = osmIdentity(course);
-    const lat = finiteOrNull(course.lat);
-    const lon = finiteOrNull(course.lon);
-    let match = -1;
-    for (let index = 0; index < result.length; index += 1) {
-      const existing = result[index];
-      const existingOsm = osmIdentity(existing);
-      if (osmId && existingOsm && sameOsmId(osmId, existingOsm)) {
-        match = index;
-        break;
-      }
-      if (osmId && existingOsm && !sameOsmId(osmId, existingOsm)) continue;
-      if (!courseNamesMatch(course, existing)) continue;
-      const existingLat = finiteOrNull(existing.lat);
-      const existingLon = finiteOrNull(existing.lon);
-      if (lat == null || lon == null || existingLat == null || existingLon == null) {
-        match = index;
-        break;
-      }
-      const meters = haversineMeters(lat, lon, existingLat, existingLon);
-      if (meters == null || meters < DEDUPE_METERS) {
-        match = index;
-        break;
-      }
+    const key = courseDedupeKey(course);
+    if (!key) {
+      result.push(course);
+      return;
     }
-    if (match === -1) result.push(course);
-    else result[match] = mergeCourseRecords(result[match], course);
+    const match = indexByKey.get(key);
+    if (match == null) {
+      indexByKey.set(key, result.length);
+      result.push(course);
+      return;
+    }
+    const primaryHoles = Array.isArray(result[match].holes) ? result[match].holes : [];
+    const incomingHoles = Array.isArray(course.holes) ? course.holes : [];
+    result[match] = mergeCourseRecords(result[match], {
+      ...course,
+      holes: primaryHoles.length ? primaryHoles : incomingHoles,
+    });
   });
   return result;
 }
@@ -254,11 +255,10 @@ export function displayHoleCount(course) {
 }
 
 export function placeLabel(course) {
-  const city = String(course?.city || '').trim();
+  const cityRaw = String(course?.city || '').trim();
   const state = String(course?.state || '').trim();
-  if (!city) return state;
-  if (!state || city.toLowerCase().includes(state.toLowerCase())) return city;
-  return `${city}, ${state}`;
+  const city = /^location pending$/i.test(cityRaw) ? '' : cityRaw;
+  return [city, state].filter(Boolean).join(', ');
 }
 
 const DOS_LAGOS_HOLES = [

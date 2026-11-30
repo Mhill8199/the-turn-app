@@ -1,27 +1,63 @@
 ﻿@import "tailwindcss";
 
-:root,
-.dark {
-  --bg-canvas: #0B0D0C;
-  --bg-surface: #131715;
-  --bg-elevated: #131715;
-  --border-subtle: rgba(255, 255, 255, 0.10);
-  --text-primary: #F4F7F5;
-  --text-secondary: #97A39C;
+/* Dark is the default. [data-theme="light"] overrides the same tokens. */
+:root {
+  --bg-canvas: #090A0B;
+  --bg-card: #121417;
+  --bg-elevated: #1A1D22;
+  --border-subtle: #22262C;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
   --accent-emerald: #10B981;
-  --accent-emerald-fill: #10B981;
-  --accent-gold: #D4AF37;
-  --accent-gold-pro: #D4AF37;
-  --sg-emerald: #10B981;
+  --accent-gold: #F59E0B;
+  --accent-gold-bright: #FBBF24;
+  --accent-gold-soft: rgba(245, 158, 11, 0.14);
+  --on-accent: #090A0B;
+  --bg-surface: var(--bg-card);
+  --accent-emerald-fill: var(--accent-emerald);
+  --accent-gold-pro: var(--accent-gold);
+  --sg-emerald: var(--accent-emerald);
   --sg-yellow: #FACC15;
   --sg-coral: #EF4444;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #F4F5F7;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #E2E8F0;
+  --border-subtle: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --accent-emerald: #059669;
+  --accent-gold: #B45309;
+  --accent-gold-bright: #B45309;
+  --accent-gold-soft: #FEF3C7;
+  --on-accent: #FFFFFF;
+  --bg-surface: var(--bg-card);
+  --accent-emerald-fill: var(--accent-emerald);
+  --accent-gold-pro: var(--accent-gold);
+  --sg-emerald: var(--accent-emerald);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-card: var(--bg-card);
+  --color-elevated: var(--bg-elevated);
+  --color-line: var(--border-subtle);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-secondary);
+  --color-turn: var(--accent-emerald);
+  --color-gold: var(--accent-gold);
+  --color-gold-soft: var(--accent-gold-soft);
 }
 
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .tabular-nums,
@@ -33,29 +69,29 @@ body {
   letter-spacing: -0.03em;
 }
 
-/* Light theme only: ThemeContext adds .dark on documentElement. */
-html:not(.dark) .daylight-border,
-html:not(.dark) .rounded-2xl,
-html:not(.dark) .rounded-3xl,
-html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
-html:not(.dark) textarea,
-html:not(.dark) select {
+[data-theme="light"] .daylight-border,
+[data-theme="light"] .rounded-2xl,
+[data-theme="light"] .rounded-3xl,
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+[data-theme="light"] textarea,
+[data-theme="light"] select {
   border-width: 2px;
 }
 
-html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
-html:not(.dark) textarea,
-html:not(.dark) select,
-html:not(.dark) .daylight-border,
-html:not(.dark) .border-white\/10 {
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+[data-theme="light"] textarea,
+[data-theme="light"] select,
+[data-theme="light"] .daylight-border,
+[data-theme="light"] .border-white\/10,
+[data-theme="light"] .border-line {
   border-style: solid;
-  border-color: rgba(244, 247, 245, 0.92);
+  border-color: var(--border-subtle);
 }
 
 button,
 a,
 [role="button"] {
-  transition: transform 150ms ease;
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 button:active,

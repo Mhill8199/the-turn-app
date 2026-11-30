@@ -296,45 +296,13 @@ export default function AccountSettings({
           </div>
         ) : null}
         <div className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
-          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Index</p>
-            <p className="mt-1 text-lg font-semibold text-white">{indexText || EM}</p>
+          <div className="rounded-2xl border border-line bg-canvas p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Index</p>
+            <p className="mt-1 text-lg font-semibold text-ink">{indexText || EM}</p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/50">
-              Goal
-              <input
-                inputMode="decimal"
-                value={targetHandicap}
-                onChange={(event) => setTargetHandicap(event.target.value)}
-                placeholder="Not set"
-                aria-label="Target handicap goal"
-                className="mt-1 w-full min-h-[44px] rounded-2xl border border-white/10 bg-[#131715] px-3 text-sm tabular-nums text-white outline-none focus:border-[#10B981]"
-              />
-            </label>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={saveGoal}
-              className="mt-2 min-h-[44px] w-full rounded-full bg-[#10B981] text-xs font-semibold text-[#0B0D0C] disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save goal'}
-            </button>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Rounds Played</p>
-            <p className="mt-1 text-lg font-semibold text-white">{roundsPlayed == null ? EM : roundsPlayed}</p>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-[#0B0D0C] p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Home Course</p>
-            <p className="mt-1 text-sm font-semibold text-white">{homeLabel}</p>
-            <button
-              type="button"
-              onClick={() => onOpenCourses?.()}
-              className="mt-2 min-h-[44px] w-full rounded-full border border-[#10B981] text-xs font-semibold text-[#10B981]"
-            >
-              Change on Courses
-            </button>
+          <div className="rounded-2xl border border-line bg-canvas p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Rounds Played</p>
+            <p className="mt-1 text-lg font-semibold text-ink">{roundsPlayed == null ? EM : roundsPlayed}</p>
           </div>
         </div>
       </section>
@@ -417,8 +385,9 @@ export default function AccountSettings({
       </section>
 
       <section className="space-y-3 rounded-3xl border border-white/10 bg-[#131715] p-4">
-        <h2 className="text-sm font-semibold text-[#10B981]">Home Course</h2>
-        <p className="text-sm text-white">{homeLabel}</p>
+        <h2 className="text-sm font-semibold text-turn">Home Course</h2>
+        <p className="text-sm text-ink">{homeLabel}</p>
+        <p className="text-xs text-muted">{[home?.city, home?.state].filter(Boolean).join(', ')}</p>
         <button
           type="button"
           onClick={() => onOpenCourses?.()}
