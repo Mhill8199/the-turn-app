@@ -40,8 +40,8 @@ import {
   rememberGlobalCourses,
   normalizeCourseName,
 } from '../utils/globalCourseCatalog';
-import { loadPlayableGeometry, placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
-import { hydrateCourse, searchGolfCourses } from '../utils/courseGeometryService';
+import { placeHolePoint, savePlacedGeometry } from '../utils/courseGeometries';
+import { courseGeometryTarget, hydrateGolfCourse, searchGolfCourses } from '../utils/courseGeometryService';
 import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
 import CoursesHub from './CoursesHub';
@@ -81,6 +81,42 @@ const TEE_BOXES = [
   { id: 'white', label: 'White', mult: 0.93, y: 274 },
   { id: 'forward', label: 'Forward', mult: 0.84, y: 264 },
 ];
+
+function knownScore(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function TeeBoxSelector({ tees, teeId, onChange }) {
+  if (!tees?.length) {
+    return (
+      <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+        Tee yardages are not in the course data yet.
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center justify-between gap-1.5">
+      <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Tee Box</span>
+      <div className="flex gap-1.5 overflow-x-auto">
+        {tees.map((tee) => {
+          const selected = tee.id === teeId;
+          return (
+            <button
+              key={tee.id}
+              type="button"
+              onClick={() => onChange(tee.id)}
+              className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected ? 'bg-emerald-700 text-white border-emerald-700' : ''}`}
+              style={selected ? undefined : { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+            >
+              {tee.label || tee.name || tee.id}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 const PIN_TYPES = [
   { id: 'target', label: 'Target', color: '#22C55E' },
@@ -387,6 +423,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   const [isRoundActive, setIsRoundActive] = useState(() => mode === 'play');
   const [scorecardDrawerOpen, setScorecardDrawerOpen] = useState(false);
   const [courseGeometry, setCourseGeometry] = useState(null);
+  const [courseRefreshKey, setCourseRefreshKey] = useState(0);
+  const [refreshingCourse, setRefreshingCourse] = useState(false);
+  const forceCourseRefresh = useRef(false);
+  const refreshCourseData = useCallback(() => {
+    forceCourseRefresh.current = true;
+    setRefreshingCourse(true);
+    setCourseRefreshKey((key) => key + 1);
+  }, []);
   const [liveYards, setLiveYards] = useState(null);
   const [shotLog, setShotLog] = useState({});
   const [measuredShots, setMeasuredShots] = useState([]);
@@ -681,25 +725,16 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   }, [activeCourse, pinnedCourse]);
 
   useEffect(() => {
-    const lat = Number(activeCourse?.lat);
-    const lon = Number(activeCourse?.lon);
-    const hasPoint = Number.isFinite(lat) && Number.isFinite(lon);
-    if (!activeCourse?.publicId && !hasPoint) {
+    const target = courseGeometryTarget(activeCourse);
+    if (!target.publicId && !target.coordinates) {
       setCourseGeometry(null);
+      setRefreshingCourse(false);
       return undefined;
     }
     const controller = new AbortController();
     let cancelled = false;
-    const apply = (geo) => {
-      if (!cancelled) setCourseGeometry(geo);
-    };
-    const loadOsm = () => {
-      if (!hasPoint) {
-        apply(null);
-        return Promise.resolve();
-      }
-      return loadPlayableGeometry(activeCourse, { signal: controller.signal }).then(apply);
-    };
+    const forceRefresh = forceCourseRefresh.current;
+    forceCourseRefresh.current = false;
     const rememberPlace = (geo) => {
       const lat = Number(geo?.lat);
       const lon = Number(geo?.lon);
@@ -709,10 +744,12 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         if (Number(prev.lat) === lat && Number(prev.lon) === lon && prev.publicId === geo.publicId) return prev;
         const next = {
           ...prev,
+          ...courseGeometryTarget({ ...prev, ...geo, lat, lon, publicId: geo.publicId || prev.publicId }),
           lat,
           lon,
           publicId: geo.publicId || prev.publicId,
           name: geo.courseName || prev.name,
+          holes: prev.holes,
         };
         try {
           localStorage.setItem('the-turn-selected-course', JSON.stringify(next));
@@ -722,51 +759,75 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         return next;
       });
     };
-    const holes = activeCourse?.holes;
-    const needsHydration = !Array.isArray(holes)
-      || holes.length === 0
-      || !holes.some((hole) => hole?.teeCenter || hole?.greenCenter);
-    const load = activeCourse?.publicId && needsHydration
-      ? hydrateCourse(activeCourse.publicId, { signal: controller.signal })
-        .then((geo) => {
-          if (geo?.holes?.length) {
-            apply(geo);
-            rememberPlace(geo);
-            return null;
-          }
-          return loadOsm();
-        })
-        .catch((error) => {
-          if (error?.name === 'AbortError' || cancelled) return null;
-          return loadOsm();
-        })
-      : loadOsm();
-    Promise.resolve(load).catch((error) => {
-      if (error?.name === 'AbortError' || cancelled) return;
-    });
+    hydrateGolfCourse(target, { signal: controller.signal, forceRefresh })
+      .then((geo) => {
+        if (cancelled) return;
+        setCourseGeometry(geo);
+        if (geo) rememberPlace(geo);
+      })
+      .catch((error) => {
+        if (error?.name === 'AbortError' || cancelled) return;
+        setCourseGeometry(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshingCourse(false);
+      });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [activeCourse.id, activeCourse.publicId, activeCourse.lat, activeCourse.lon, activeCourse.holeCount, activeCourse.name]);
+  }, [activeCourse.id, activeCourse.publicId, activeCourse.lat, activeCourse.lon, activeCourse.golf_intel_id, activeCourse.course_id, courseRefreshKey]);
+
+  const officialTees = useMemo(() => {
+    const tees = Array.isArray(courseGeometry?.tees) ? courseGeometry.tees : [];
+    return tees.filter((tee) => tee && tee.id && Array.isArray(tee.holes) && tee.holes.length);
+  }, [courseGeometry]);
+  const golfIntelCourse = courseGeometry?.source === 'golf-intel' || Boolean(activeCourse?.publicId || activeCourse?.golf_intel_id);
+  const selectedTee = officialTees.find((tee) => tee.id === teeId) || officialTees[0] || null;
+  const teeChoices = officialTees.length
+    ? officialTees.map((tee) => ({ id: tee.id, label: tee.name || tee.id }))
+    : (golfIntelCourse ? [] : TEE_BOXES);
+
+  useEffect(() => {
+    if (!officialTees.length) return;
+    if (!officialTees.some((tee) => tee.id === teeId)) setTeeId(officialTees[0].id);
+  }, [officialTees, teeId]);
 
   const layoutHoles = useMemo(() => {
     const count = activeCourse.holeCount === 9 ? 9 : 18;
     const skeleton = buildSkeletonHoles(count, activeCourse.par);
     const cards = new Map((activeCourse.holes || []).map((hole) => [hole.number, hole]));
-    const mapped = new Map((courseGeometry?.holes || []).map((hole) => [hole.number, hole]));
-    const starter = activeCourse.source === 'starter';
+    const mapped = new Map((courseGeometry?.holes || []).map((hole) => [Number(hole.number), hole]));
+    const teeCards = new Map((selectedTee?.holes || []).map((hole) => [Number(hole.number), hole]));
+    const useOfficial = golfIntelCourse || Boolean(selectedTee);
     return skeleton.map((base) => {
       const card = cards.get(base.number);
       const geo = mapped.get(base.number);
+      const teeHole = teeCards.get(base.number);
+      if (useOfficial) {
+        return {
+          number: base.number,
+          par: knownScore(teeHole?.par ?? geo?.par),
+          yards: knownScore(teeHole?.yardage ?? teeHole?.yards ?? geo?.yards),
+          handicap: knownScore(teeHole?.handicap ?? teeHole?.hcp ?? teeHole?.strokeIndex ?? geo?.handicap),
+          bearingDeg: card?.bearingDeg || geo?.bearingDeg || base.bearingDeg,
+          bunkerStart: null,
+          bunkerEnd: null,
+          waterCarry: null,
+          greenSlope: card?.greenSlope || '',
+          note: '',
+          elevationDeltaFt: Number.isFinite(Number(geo?.elevationDeltaFt)) ? Number(geo.elevationDeltaFt) : null,
+          lat: geo?.tee?.lat,
+          lon: geo?.tee?.lon,
+        };
+      }
       const handicap = card?.handicap ?? card?.hcp ?? card?.strokeIndex ?? geo?.handicap;
-      const useGeoScore = !starter && geo && !geo.generated;
       return {
         ...base,
         ...(card || {}),
         number: base.number,
-        par: useGeoScore && geo.par ? geo.par : (card?.par || geo?.par || base.par),
-        yards: useGeoScore && geo.yards ? geo.yards : (card?.yards || geo?.yards || base.yards),
+        par: card?.par || geo?.par || base.par,
+        yards: card?.yards || geo?.yards || base.yards,
         bearingDeg: card?.bearingDeg || geo?.bearingDeg || base.bearingDeg,
         handicap: Number.isFinite(Number(handicap)) && Number(handicap) > 0 ? Number(handicap) : undefined,
         elevationDeltaFt: Number.isFinite(Number(geo?.elevationDeltaFt))
@@ -776,31 +837,44 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         lon: geo?.tee?.lon,
       };
     });
-  }, [activeCourse, courseGeometry]);
+  }, [activeCourse, courseGeometry, selectedTee, golfIntelCourse]);
 
   const baseHole = layoutHoles[holeIdx] || layoutHoles[0] || {
     number: 1,
-    par: 4,
-    yards: 390,
+    par: null,
+    yards: null,
     bearingDeg: 140,
     bunkerStart: null,
     bunkerEnd: null,
     waterCarry: null,
-    greenSlope: 'Back-to-Front',
+    greenSlope: '',
     note: '',
   };
-  const activeTee = TEE_BOXES.find((t) => t.id === teeId) || TEE_BOXES[1];
+  const diagramTee = (teeChoices.find((tee) => tee.id === teeId) || teeChoices[0] || null);
+  const activeTee = diagramTee
+    ? {
+        id: diagramTee.id,
+        label: diagramTee.label || diagramTee.name || diagramTee.id,
+        mult: officialTees.length || golfIntelCourse ? 1 : (diagramTee.mult || 1),
+        y: diagramTee.y || (294 - Math.max(0, teeChoices.findIndex((tee) => tee.id === diagramTee.id)) * 10),
+      }
+    : { id: '', label: '', mult: 1, y: 284 };
 
   useEffect(() => {
     setTileError(false);
   }, [activeCourse.lat, activeCourse.lon, useSatTiles, satZoom]);
 
+  const scaleStarterTee = !officialTees.length && !golfIntelCourse;
   const activeHole = {
     ...baseHole,
-    yards: Math.round(baseHole.yards * activeTee.mult),
-    bunkerStart: baseHole.bunkerStart ? Math.round(baseHole.bunkerStart * activeTee.mult) : null,
-    bunkerEnd: baseHole.bunkerEnd ? Math.round(baseHole.bunkerEnd * activeTee.mult) : null,
-    waterCarry: baseHole.waterCarry ? Math.round(baseHole.waterCarry * activeTee.mult) : null,
+    par: knownScore(baseHole.par),
+    yards: knownScore(baseHole.yards) == null
+      ? null
+      : (scaleStarterTee ? Math.round(knownScore(baseHole.yards) * activeTee.mult) : knownScore(baseHole.yards)),
+    bunkerStart: scaleStarterTee && baseHole.bunkerStart ? Math.round(baseHole.bunkerStart * activeTee.mult) : (baseHole.bunkerStart || null),
+    bunkerEnd: scaleStarterTee && baseHole.bunkerEnd ? Math.round(baseHole.bunkerEnd * activeTee.mult) : (baseHole.bunkerEnd || null),
+    waterCarry: scaleStarterTee && baseHole.waterCarry ? Math.round(baseHole.waterCarry * activeTee.mult) : (baseHole.waterCarry || null),
+    handicap: knownScore(baseHole.handicap),
   };
 
   useEffect(() => {
@@ -838,10 +912,16 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   }, [activeCourse.lat, activeCourse.lon]);
 
   const selectCourse = useCallback((course, options = {}) => {
-    if (!course?.id && !course?.name) return;
+    const target = courseGeometryTarget(course);
+    if (!target.id && !target.publicId && !course?.name) return;
     const playable = ensurePlayableHoles({
       ...course,
-      id: course.id || `course-${normalizeCourseName(course.name)}`,
+      ...target,
+      id: target.id || course?.id || `course-${normalizeCourseName(course.name)}`,
+      publicId: target.publicId,
+      lat: target.lat ?? course?.lat,
+      lon: target.lon ?? course?.lon,
+      coordinates: target.coordinates || undefined,
     });
     setPinnedCourse(playable);
     setCourseId(playable.id);
@@ -853,7 +933,10 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       state: playable.state || '',
       lat: playable.lat,
       lon: playable.lon,
+      coordinates: playable.coordinates,
       publicId: playable.publicId,
+      golf_intel_id: playable.golf_intel_id || playable.publicId,
+      course_id: playable.course_id || playable.id,
       holeCount: playable.holeCount,
       par: playable.par,
       elevationFt: playable.elevationFt,
@@ -1015,15 +1098,16 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       physics.effectiveCarry >= activeHole.bunkerStart - 5 &&
       physics.effectiveCarry <= (activeHole.bunkerEnd || activeHole.bunkerStart + 20) + 5;
     const missesWater = !activeHole.waterCarry || physics.effectiveCarry >= activeHole.waterCarry + 8;
-    const remainingToPin = Math.max(0, activeHole.yards - physics.effectiveTotal);
+    const holeYards = knownScore(activeHole.yards);
+    const remainingToPin = holeYards == null ? null : Math.max(0, holeYards - physics.effectiveTotal);
 
     let score = 100;
-    if (activeHole.par === 3) {
-      score -= Math.abs(physics.effectiveCarry - activeHole.yards) * 2.5;
-    } else {
+    if (activeHole.par === 3 && holeYards != null) {
+      score -= Math.abs(physics.effectiveCarry - holeYards) * 2.5;
+    } else if (holeYards != null) {
       if (hitsBunker) score -= 50;
       if (!missesWater) score -= 70;
-      if (physics.effectiveTotal > activeHole.yards - 15) score -= 40;
+      if (physics.effectiveTotal > holeYards - 15) score -= 40;
       const idealApproach = remainingToPin >= 80 && remainingToPin <= 125 ? 18 : 0;
       score += idealApproach + Math.min(260, physics.effectiveCarry) * 0.1;
     }
@@ -1053,8 +1137,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
 
   const dewSpread = weather.tempF - weather.dewPointF;
   const estStimp = dewSpread <= 4 ? '9.2 (Morning Dew)' : dewSpread <= 10 ? '10.5 (Medium-Fast)' : '11.8 (Dry & Slick)';
-  const frontYards = Math.max(40, activeHole.yards - 12);
-  const backYards = activeHole.yards + 14;
+  const frontYards = knownScore(activeHole.yards) == null ? null : Math.max(40, activeHole.yards - 12);
+  const backYards = knownScore(activeHole.yards) == null ? null : activeHole.yards + 14;
 
   // Hole Stat & Score State (Total Strokes, Fairway Hit, GIR, Putts, Tracked Drive)
   const courseScores = scores[activeCourse.id] || {};
@@ -1073,7 +1157,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   const updateHoleStat = (patch) => {
     const nextStrokes = Math.max(1, Math.min(12, patch.strokes ?? currentStat.strokes));
     const nextPutts = Math.max(0, Math.min(nextStrokes, patch.putts ?? currentStat.putts));
-    const autoGir = nextStrokes - nextPutts <= activeHole.par - 2;
+    const autoGir = knownScore(activeHole.par) != null && nextStrokes - nextPutts <= activeHole.par - 2;
     const nextEntry = {
       strokes: nextStrokes,
       putts: nextPutts,
@@ -1154,18 +1238,19 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
   let parForLogged = 0;
 
   loggedHoleNumbers.forEach((hNum) => {
-    const holeMeta = activeCourse.holes.find((h) => h.number === hNum) || { par: 4 };
+    const holeMeta = layoutHoles.find((h) => h.number === hNum);
+    const par = knownScore(holeMeta?.par);
     const entry = courseScores[hNum];
     const st = typeof entry === 'number' ? entry : entry.strokes;
     const pt = typeof entry === 'number' ? 2 : entry.putts ?? 2;
-    const isGir = typeof entry === 'number' ? st - pt <= holeMeta.par - 2 : Boolean(entry.gir);
+    const isGir = par == null ? false : (typeof entry === 'number' ? st - pt <= par - 2 : Boolean(entry.gir));
     const firVal = typeof entry === 'number' ? 'hit' : entry.fir;
 
     totalStrokes += st;
     totalPutts += pt;
-    parForLogged += holeMeta.par;
+    if (par != null) parForLogged += par;
     if (isGir) girHits += 1;
-    if (holeMeta.par > 3) {
+    if (par != null && par > 3) {
       firEligible += 1;
       if (firVal === 'hit') firHits += 1;
     }
@@ -1309,25 +1394,34 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     const token = launchRequest?.token;
     if (!token || consumedLaunchRef.current === token) return;
     consumedLaunchRef.current = token;
-    const name = String(launchRequest.courseName || '').trim();
-    if (name) {
-      const known = [...allCourses, ...libraryCourses, ...STARTER_COURSES].find(
-        (course) => String(course?.name || '').toLowerCase() === name.toLowerCase()
-      );
-      const launchedId = known?.id || launchRequest.courseId || `lobby-${launchRequest.lobbyId || token}`;
+    const launched = courseGeometryTarget({
+      id: launchRequest.courseId,
+      course_id: launchRequest.courseId,
+      publicId: launchRequest.publicId,
+      golf_intel_id: launchRequest.publicId || launchRequest.golf_intel_id,
+      name: launchRequest.courseName,
+      lat: launchRequest.lat,
+      lon: launchRequest.lon,
+      coordinates: launchRequest.coordinates,
+    });
+    if (launched.id || launched.publicId || launched.coordinates || launchRequest.courseName) {
+      const known = [...allCourses, ...libraryCourses, ...STARTER_COURSES].find((course) => {
+        const courseTarget = courseGeometryTarget(course);
+        return (launched.publicId && courseTarget.publicId === launched.publicId)
+          || (launched.id && (courseTarget.id === launched.id || course.id === launched.id));
+      });
       const existing = readRoundSession();
-      const keepHole = Boolean(existing?.active) && existing.courseId === launchedId;
-      if (known) {
-        selectCourse(known, { keepHole });
-      } else {
-        selectCourse({
-          id: launchedId,
-          name,
-          lat: launchRequest.lat,
-          lon: launchRequest.lon,
-          holes: Array.isArray(launchRequest.holes) ? launchRequest.holes : [],
-        }, { keepHole });
-      }
+      const keepHole = Boolean(existing?.active) && existing.courseId === (known?.id || launched.id);
+      selectCourse({
+        ...(known || {}),
+        id: known?.id || launched.id || launchRequest.courseId || `round-${launchRequest.lobbyId || token}`,
+        publicId: launched.publicId || known?.publicId || '',
+        name: launchRequest.courseName || known?.name || 'Saved course',
+        lat: launched.lat ?? known?.lat,
+        lon: launched.lon ?? known?.lon,
+        coordinates: launched.coordinates || known?.coordinates,
+        holes: Array.isArray(launchRequest.holes) ? launchRequest.holes : (known?.holes || []),
+      }, { keepHole });
     }
     const partnerLine = formatPartners(launchRequest.partners);
     const teeLine = formatTeeTime(launchRequest.teeTime);
@@ -1389,6 +1483,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
       <ActiveRoundFocus
         holeNumber={activeHole.number}
         holeCount={layoutHoles.length === 9 ? 9 : 18}
+        onRefreshCourse={refreshCourseData}
+        refreshingCourse={refreshingCourse}
+        headerExtra={<TeeBoxSelector tees={teeChoices} teeId={activeTee.id} onChange={setTeeId} />}
         onSelectHole={(number) => {
           const idx = layoutHoles.findIndex((hole) => hole.number === number);
           if (idx >= 0) setHoleIdx(idx);
@@ -1569,7 +1666,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                     }}
                     className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3 text-sm ${active ? 'bg-[#10B981] text-[#0B0D0C]' : 'bg-white/5'}`}
                   >
-                    <span className="font-semibold">Hole {hole.number} · Par {hole.par}</span>
+                    <span className="font-semibold">Hole {hole.number} · Par {knownScore(hole.par) ?? '—'} · HCP {knownScore(hole.handicap) ?? '—'} · {formatDistance(hole.yards)}</span>
                     <span className="tabular-nums">{strokes} · {putts} putts</span>
                   </button>
                 );
@@ -1776,24 +1873,16 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Tee Box</span>
-          <div className="flex gap-1.5">
-            {TEE_BOXES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTeeId(t.id)}
-                className={`min-h-[44px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                  teeId === t.id ? 'bg-emerald-700 text-white border-emerald-700' : ''
-                }`}
-                style={teeId !== t.id ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' } : {}}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <TeeBoxSelector tees={teeChoices} teeId={activeTee.id} onChange={setTeeId} />
+        <button
+          type="button"
+          onClick={refreshCourseData}
+          disabled={refreshingCourse}
+          className="min-h-[44px] w-full rounded-2xl border text-xs font-semibold"
+          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+        >
+          {refreshingCourse ? 'Refreshing course data…' : 'Refresh Course Data'}
+        </button>
 
         {gpsStatus && (
           <div className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--accent-emerald)' }}>
@@ -1811,7 +1900,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
               }`}
               style={holeIdx !== idx ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' } : {}}
             >
-              #{h.number} - P{h.par} ({formatDistance(Math.round(h.yards * activeTee.mult))})
+              #{h.number} - P{knownScore(h.par) ?? '—'} ({formatDistance(scaleStarterTee ? (knownScore(h.yards) == null ? null : Math.round(knownScore(h.yards) * activeTee.mult)) : h.yards)})
             </button>
           ))}
         </div>
@@ -2180,7 +2269,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         <div className="rounded-3xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold truncate tabular-nums">
-              Hole #{activeHole.number} - Par {activeHole.par} - {formatDistance(activeHole.yards)}
+              Hole #{activeHole.number} - Par {knownScore(activeHole.par) ?? '—'} - {formatDistance(activeHole.yards)}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -2386,7 +2475,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             <path d="M 94 140 Q 140 152 186 140" fill="none" stroke="#E2E8F0" strokeOpacity="0.22" strokeDasharray="3 3" />
             <path d="M 86 212 Q 140 226 194 212" fill="none" stroke="#E2E8F0" strokeOpacity="0.22" strokeDasharray="3 3" />
 
-            {activeHole.waterCarry && (() => {
+            {activeHole.waterCarry && knownScore(activeHole.yards) ? (() => {
               const waterY = Math.max(76, 282 - (activeHole.waterCarry / activeHole.yards) * 224);
               return (
                 <g filter="url(#turfShadow)">
@@ -2403,9 +2492,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   </text>
                 </g>
               );
-            })()}
+            })() : null}
 
-            {activeHole.bunkerStart && (() => {
+            {activeHole.bunkerStart && knownScore(activeHole.yards) ? (() => {
               const bY = Math.max(66, 282 - (activeHole.bunkerStart / activeHole.yards) * 224);
               return (
                 <g filter="url(#turfShadow)">
@@ -2424,7 +2513,7 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   </text>
                 </g>
               );
-            })()}
+            })() : null}
 
             <g filter="url(#turfShadow)">
               <ellipse cx="105" cy="52" rx="11.5" ry="7.5" fill="url(#bunkerSand)" stroke="#8C6A28" strokeWidth="1.1" />
@@ -2454,8 +2543,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
 
             {(() => {
               const teeY = activeTee.y;
-              const carryY = Math.max(38, teeY - (activeClub.effectiveCarry / activeHole.yards) * (teeY - 44));
-              const totalY = Math.max(34, teeY - (activeClub.effectiveTotal / activeHole.yards) * (teeY - 44));
+              const holeYards = knownScore(activeHole.yards);
+              const carryY = holeYards ? Math.max(38, teeY - (activeClub.effectiveCarry / holeYards) * (teeY - 44)) : teeY;
+              const totalY = holeYards ? Math.max(34, teeY - (activeClub.effectiveTotal / holeYards) * (teeY - 44)) : teeY;
               const landX = 140 + shapeShiftX;
               const danger = activeClub.hitsBunker || !activeClub.missesWater;
               const strokeCol = danger ? '#F87171' : '#FBBF24';
@@ -2497,13 +2587,14 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             })()}
 
             <rect x="116" y="259" width="48" height="40" rx="6" fill="#1C5E3E" fillOpacity={showRealSat ? 0.78 : 1} stroke="#A7F3D0" strokeOpacity="0.65" strokeWidth="1" filter="url(#turfShadow)" />
-            {TEE_BOXES.map((tb) => {
+            {teeChoices.map((tb, index) => {
               const selected = tb.id === teeId;
+              const y = tb.y || (294 - index * 10);
               return (
                 <g key={tb.id}>
                   <rect
                     x="124"
-                    y={tb.y - 3}
+                    y={y - 3}
                     width="32"
                     height="6"
                     rx="2"
@@ -2512,12 +2603,12 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                   />
                   <text
                     x="162"
-                    y={tb.y + 1.5}
+                    y={y + 1.5}
                     fontSize="7.5"
                     fontWeight={selected ? 'bold' : 'normal'}
                     fill={selected ? '#FBBF24' : '#FFFFFF'}
                   >
-                    {tb.label}
+                    {tb.label || tb.name}
                   </text>
                 </g>
               );
@@ -2632,10 +2723,10 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-emerald)' }}>
-              Hole #{activeHole.number} Scorecard (Par {activeHole.par})
+              Hole #{activeHole.number} Scorecard (Par {knownScore(activeHole.par) ?? '—'} · HCP {knownScore(activeHole.handicap) ?? '—'})
             </div>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              GIR auto-detects when (Strokes - Putts) &le; {activeHole.par - 2}
+              GIR auto-detects when (Strokes - Putts) &le; {knownScore(activeHole.par) == null ? '—' : activeHole.par - 2}
             </div>
           </div>
           <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full tabular-nums" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-emerald)' }}>
@@ -2891,8 +2982,8 @@ function TripQueueDrawer({ open, onClose, courses, draft, setDraft, trips, onQue
               className="mt-1 w-full min-h-[44px] rounded-xl border px-3 text-sm"
               style={fieldStyle}
             >
-              {TEE_BOXES.map((tee) => (
-                <option key={tee.id} value={tee.id}>{tee.label}</option>
+              {(teeChoices.length ? teeChoices : TEE_BOXES).map((tee) => (
+                <option key={tee.id} value={tee.id}>{tee.label || tee.name}</option>
               ))}
             </select>
           </label>
