@@ -19,7 +19,7 @@ function BallBadges({ ball, finish, selected }) {
     <span className="mt-1 flex flex-wrap gap-1">
       <Badge>{ball.category}</Badge>
       <Badge>{ball.feel}</Badge>
-      <Badge>{ball.compression}</Badge>
+      <Badge>{`Compression ${ball.compression}`}</Badge>
       {selected ? <Badge active>{finish}</Badge> : null}
     </span>
   );
