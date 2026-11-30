@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Play, Settings, Trophy, X } from 'lucide-react';
 import CourseSearchField from '../components/CourseSearchField';
+import RoundSetupModal from '../components/RoundSetupModal';
 import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import { GolfGoalFields } from '../components/OnboardingModal';
 import VeteranOwnedBadge from '../components/VeteranOwnedBadge';
 import VerificationBadge, { indexLabel, resolveVerification } from '../components/VerificationBadge';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 import { STARTER_COURSES } from '../utils/globalCourseCatalog';
 import { useHomeCourse } from '../utils/homeCourse';
 import { UPCOMING_EVENT, readUpcomingRound } from '../utils/upcomingRound';
@@ -216,27 +218,87 @@ function Ring({ label, value, color = '#10B981' }) {
   );
 }
 
-function courseReadyToStart(upcoming, home) {
-  if (upcoming?.courseName) {
-    return {
-      id: upcoming.courseId || '',
-      publicId: upcoming.courseId || '',
-      course_id: upcoming.courseId || '',
-      name: upcoming.courseName,
-      city: upcoming.city || '',
-      state: upcoming.state || '',
-      lat: upcoming.lat,
-      lon: upcoming.lng ?? upcoming.lon,
-    };
-  }
-  if (home?.name) return home;
-  return null;
+function parseTeeStamp(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value < 1e12 ? value * 1000 : value;
+  const text = String(value).trim();
+  if (!text || /^\d{4}-\d{2}-\d{2}$/.test(text) || /^\d{2}:\d{2}/.test(text)) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text) ? text.replace(' ', 'T') : text;
+  const parsed = new Date(normalized).getTime();
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseDateAndTime(date, time) {
+  const day = String(date || '').slice(0, 10);
+  const clock = String(time || '').trim().slice(0, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(clock)) return null;
+  const [year, month, dateNum] = day.split('-').map(Number);
+  const [hour, minute] = clock.split(':').map(Number);
+  const stamp = new Date(year, month - 1, dateNum, hour, minute || 0, 0, 0).getTime();
+  return Number.isFinite(stamp) ? stamp : null;
+}
+
+function withinHour(stamp, now) {
+  return stamp != null && Math.abs(stamp - now) <= 60 * 60 * 1000;
+}
+
+function upcomingStamp(round) {
+  if (!round) return null;
+  return parseDateAndTime(round.teeDate, round.teeTime)
+    ?? parseTeeStamp(round.teeTimestamp)
+    ?? parseTeeStamp(round.scheduled_tee_date);
+}
+
+function lobbyStamp(row) {
+  if (!row || typeof row !== 'object') return null;
+  return parseTeeStamp(row.tee_time)
+    ?? parseTeeStamp(row.teeTime)
+    ?? parseDateAndTime(row.tee_date || row.teeDate || row.scheduled_tee_date, row.tee_time || row.teeTime)
+    ?? parseTeeStamp(row.starts_at || row.start_at || row.scheduled_at);
+}
+
+function courseFromUpcoming(round) {
+  return {
+    id: round.courseId || '',
+    publicId: round.courseId || '',
+    course_id: round.courseId || '',
+    name: round.courseName,
+    city: round.city || '',
+    state: round.state || '',
+    lat: round.lat,
+    lon: round.lng ?? round.lon,
+  };
+}
+
+function courseFromLobby(row) {
+  const name = String(row?.course_name || row?.courseName || '').trim();
+  if (!name) return null;
+  const lat = finite(row.lat);
+  const lon = finite(row.lon ?? row.lng);
+  return {
+    id: row.course_id || row.courseId || row.public_id || row.publicId || row.id || '',
+    publicId: row.public_id || row.publicId || row.golf_intel_id || '',
+    course_id: row.course_id || row.courseId || '',
+    golf_intel_id: row.golf_intel_id || row.public_id || '',
+    name,
+    city: row.city || '',
+    state: row.state || '',
+    lat,
+    lon,
+  };
+}
+
+function formatTeeClock(stamp) {
+  return new Date(stamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export default function HomeHub({ roundInProgress = false, courseName = '', onPlayRound, onOpenAccount, onPlayCourse, onOpenPaywall, onStartRound }) {
   const { user, profile, saveProfile } = useAuth();
   const homeCourse = useHomeCourse();
   const [upcomingRound, setUpcomingRound] = useState(() => readUpcomingRound());
+  const [lobbies, setLobbies] = useState([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [setupOpen, setSetupOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [homeToast, setHomeToast] = useState('');
   const [roundsOpen, setRoundsOpen] = useState(false);
@@ -258,6 +320,49 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
       window.removeEventListener('storage', sync);
     };
   }, []);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    const loadLobbies = async () => {
+      try {
+        const { data, error } = await supabase.from('round_lobbies').select('*').limit(80);
+        if (cancelled || error || !Array.isArray(data)) return;
+        setLobbies(data);
+      } catch {
+        // The saved upcoming round still opens the hour window.
+      }
+    };
+    loadLobbies();
+    const timer = setInterval(loadLobbies, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+  const imminent = useMemo(() => {
+    const candidates = [];
+    const upcomingAt = upcomingStamp(upcomingRound);
+    if (upcomingRound?.courseName && withinHour(upcomingAt, now)) {
+      candidates.push({
+        stamp: upcomingAt,
+        courseName: upcomingRound.courseName,
+        course: courseFromUpcoming(upcomingRound),
+      });
+    }
+    for (const row of lobbies) {
+      const stamp = lobbyStamp(row);
+      const course = courseFromLobby(row);
+      if (!course || !withinHour(stamp, now)) continue;
+      candidates.push({ stamp, courseName: course.name, course });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => Math.abs(a.stamp - now) - Math.abs(b.stamp - now));
+    const closest = candidates[0];
+    return { ...closest, teeLabel: formatTeeClock(closest.stamp) };
+  }, [upcomingRound, lobbies, now]);
   const rounds = useMemo(() => collectRounds(), []);
   const fullRounds = rounds.filter((round) => round.holes === 18);
   const average = fullRounds.length
@@ -387,17 +492,38 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
 
       <button
         type="button"
-        onClick={() => onStartRound?.(courseReadyToStart(upcomingRound, homeCourse))}
+        onClick={() => {
+          if (imminent?.course?.name) {
+            onStartRound?.({ ...imminent.course, launchLive: true });
+            return;
+          }
+          setSetupOpen(true);
+        }}
         className="flex w-full min-h-[60px] flex-col items-center justify-center rounded-3xl bg-[#10B981] px-4 py-2 font-extrabold text-lg tracking-tight text-[#0B0D0C] shadow-[0_12px_32px_-8px_rgba(16,185,129,0.45)] transition-all hover:bg-[#0EA572] active:scale-[0.98]"
       >
         <span className="flex items-center gap-2">
           <Play size={20} strokeWidth={2.75} fill="currentColor" aria-hidden="true" />
           Start Round
         </span>
-        <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[#0B0D0C]">
-          {upcomingRound?.courseName || homeCourse?.name || 'Select Course & Tee Off'}
-        </span>
+        {imminent ? (
+          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[#0B0D0C] tabular-nums">
+            {imminent.courseName} · {imminent.teeLabel}
+          </span>
+        ) : (
+          <span className="block max-w-full truncate text-xs font-bold tracking-normal text-[#0B0D0C]">
+            Choose Course & Tees
+          </span>
+        )}
       </button>
+      {imminent ? (
+        <button
+          type="button"
+          onClick={() => setSetupOpen(true)}
+          className="min-h-[44px] w-full text-center text-sm font-semibold text-[#10B981] active:scale-[0.98]"
+        >
+          Switch course or tees
+        </button>
+      ) : null}
 
       <UpcomingRoundCard />
 
@@ -636,6 +762,15 @@ export default function HomeHub({ roundInProgress = false, courseName = '', onPl
           </div>
         </div>
       ) : null}
+      <RoundSetupModal
+        open={setupOpen}
+        initialCourse={imminent?.course || null}
+        onClose={() => setSetupOpen(false)}
+        onTeeOff={(course) => {
+          setSetupOpen(false);
+          onStartRound?.({ ...course, launchLive: true });
+        }}
+      />
     </div>
   );
 }

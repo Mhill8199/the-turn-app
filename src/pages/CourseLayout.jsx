@@ -377,7 +377,12 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
     const idx = Number(readRoundSession()?.holeIdx);
     return Number.isFinite(idx) && idx >= 0 ? Math.round(idx) : 0;
   });
-  const [teeId, setTeeId] = useState('blue');
+  const [teeId, setTeeId] = useState(() => {
+    const launched = launchRequest?.teeId || launchRequest?.teeBox;
+    if (launched) return String(launched);
+    const session = mode === 'play' ? readRoundSession() : null;
+    return session?.teeId ? String(session.teeId) : 'blue';
+  });
   const [activePinType, setActivePinType] = useState('target');
   const [selectedClubId, setSelectedClubId] = useState(clubs[1]?.id || clubs[0]?.id || '1');
   const [courseSearch, setCourseSearch] = useState('');
@@ -600,8 +605,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
 
   useEffect(() => {
     if (mode === 'finder') return;
-    writeRoundSession(isRoundActive ? { active: true, holeIdx, courseId } : null);
-  }, [mode, isRoundActive, holeIdx, courseId]);
+    writeRoundSession(isRoundActive ? { active: true, holeIdx, courseId, ...(teeId ? { teeId } : {}) } : null);
+  }, [mode, isRoundActive, holeIdx, courseId, teeId]);
 
   useEffect(() => {
     localStorage.setItem(PINS_KEY, JSON.stringify(missPins));
@@ -1423,6 +1428,8 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
         holes: Array.isArray(launchRequest.holes) ? launchRequest.holes : (known?.holes || []),
       }, { keepHole });
     }
+    const chosenTee = launchRequest.teeId || launchRequest.teeBox;
+    if (chosenTee) setTeeId(String(chosenTee));
     const partnerLine = formatPartners(launchRequest.partners);
     const teeLine = formatTeeTime(launchRequest.teeTime);
     setRoundPartners([partnerLine, teeLine].filter(Boolean).join(' · '));

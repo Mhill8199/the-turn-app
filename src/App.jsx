@@ -425,6 +425,7 @@ const handleStartCheckout = async () => {
       goTo('play');
       return;
     }
+    const teeId = course?.teeId || course?.selectedTeeId || '';
     const saved = {
       ...course,
       ...target,
@@ -436,6 +437,7 @@ const handleStartCheckout = async () => {
       lat: target.lat ?? course?.lat,
       lon: target.lon ?? course?.lon,
       coordinates: target.coordinates,
+      ...(teeId ? { teeId, selectedTeeId: teeId } : {}),
     };
     try {
       localStorage.setItem('the-turn-selected-course', JSON.stringify(saved));
@@ -454,19 +456,22 @@ const handleStartCheckout = async () => {
       coordinates: saved.coordinates,
       partners: Array.isArray(partners) ? partners : [],
       holes: Array.isArray(course?.holes) ? course.holes : [],
+      ...(teeId ? { teeId } : {}),
     });
     setActiveTab('play');
-    if (!courseHasPoint(saved)) {
+    if (!courseHasPoint(saved) && course?.launchLive !== true) {
       setIsRoundActive(false);
       window.history.pushState({}, '', '/play');
       return;
     }
     const existing = readRoundSession();
-    if (!(existing?.active && existing.courseId === saved.id)) {
+    const sameRound = Boolean(existing?.active && existing.courseId === saved.id);
+    if (!sameRound || teeId) {
       writeRoundSession({
         active: true,
-        holeIdx: existing?.courseId === saved.id && Number.isFinite(Number(existing?.holeIdx)) ? existing.holeIdx : 0,
+        holeIdx: sameRound && Number.isFinite(Number(existing?.holeIdx)) ? existing.holeIdx : 0,
         courseId: saved.id,
+        ...(teeId ? { teeId } : {}),
       });
     }
     setIsRoundActive(true);

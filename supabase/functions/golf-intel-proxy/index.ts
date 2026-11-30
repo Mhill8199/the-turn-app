@@ -613,6 +613,10 @@ interface TeeSet {
   id: string;
   name: string;
   holes: TeeHoleCard[];
+  color?: string;
+  rating?: number;
+  slope?: number;
+  totalYards?: number;
 }
 
 function slugTee(name: string, index: number) {
@@ -655,7 +659,32 @@ function teeSetsFromPayload(payload: JsonRecord): TeeSet[] {
       .filter((hole): hole is TeeHoleCard => Boolean(hole))
       .sort((a, b) => a.number - b.number);
     if (!holes.length) return;
-    sets.push({ id, name, holes });
+    const men = asRecord(teeRecord.men) || asRecord(asRecord(teeRecord.ratings)?.men);
+    const color = text(teeRecord.teeColor, teeRecord.color, teeRecord.tee_color);
+    const rating = num(teeRecord.courseRating)
+      ?? num(teeRecord.course_rating)
+      ?? num(teeRecord.rating)
+      ?? num(men?.courseRating)
+      ?? num(men?.course_rating)
+      ?? num(men?.rating);
+    const slope = num(teeRecord.slopeRating)
+      ?? num(teeRecord.slope_rating)
+      ?? num(teeRecord.slope)
+      ?? num(men?.slopeRating)
+      ?? num(men?.slope);
+    const listedYards = num(teeRecord.totalYards) ?? num(teeRecord.total_yards) ?? num(teeRecord.totalYardage);
+    const holeYards = holes.reduce((sum, hole) => sum + (hole.yardage || 0), 0);
+    sets.push({
+      id,
+      name,
+      holes,
+      ...(color ? { color } : {}),
+      ...(rating != null ? { rating } : {}),
+      ...(slope != null ? { slope: Math.round(slope) } : {}),
+      ...((listedYards != null && listedYards > 0) || holeYards > 0
+        ? { totalYards: Math.round((listedYards != null && listedYards > 0) ? listedYards : holeYards) }
+        : {}),
+    });
   };
   if (coursesWithTees.length) {
     for (const course of coursesWithTees) {
