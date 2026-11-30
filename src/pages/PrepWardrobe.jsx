@@ -6,7 +6,6 @@ import UpcomingRoundCard from '../components/UpcomingRoundCard';
 import WardrobeFlatLay from '../components/WardrobeFlatLay';
 import VirtualTryOnStudio from '../components/VirtualTryOnStudio';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
 import { hasProAccess } from '../utils/entitlements';
 import { fitPieces, randomizeFit } from '../utils/fitRandomizer';
 import {
@@ -23,6 +22,8 @@ import {
   deleteClosetItemRow,
   loadClosetState,
   saveClosetSnapshot,
+  skippedColumnNotice,
+  updateWardrobeWearDates,
   withoutClosetPiece,
 } from '../utils/wardrobeCloset';
 
@@ -205,21 +206,28 @@ export default function PrepWardrobe({ onOpenPaywall }) {
     }
     if (user?.id && activeOutfit.length > 0) {
       const today = new Date().toISOString().split('T')[0];
-      const ids = activeOutfit.map((item) => item.id).filter((id) => id && !String(id).startsWith('default-'));
-      if (ids.length) {
-        const { error } = await supabase.from('wardrobe_items').update({ last_worn_at: today }).in('id', ids);
-        if (error) setClosetNotice('Fit locked on this device. Wear dates could not sync.');
+      const worn = activeOutfit.filter((item) => item?.id && !String(item.id).startsWith('default-'));
+      if (worn.length) {
+        const result = await updateWardrobeWearDates(worn, today);
+        if (result.error) {
+          setClosetNotice(result.schemaError
+            ? 'Fit locked on this device. Wear dates could not sync because a column is missing from the schema cache.'
+            : 'Fit locked on this device. Wear dates could not sync.');
+        } else if (result.stripped.length) {
+          setClosetNotice(skippedColumnNotice(result.stripped));
+        }
       }
     }
   };
 
-  const commitCloset = async (next, { purge = null, remoteFailure = '' } = {}) => {
+  const commitCloset = async (next, { purge = null, remoteFailure = '', status = '' } = {}) => {
     const rev = saveRev.current + 1;
     saveRev.current = rev;
     const cleared = purge ? clearPieceFromSavedFits(purge.id) : { patch: {}, errors: [] };
     const mediaErrors = purge ? await deleteClosetItemMedia(purge) : [];
     const rowError = purge ? await deleteClosetItemRow(user?.id, purge.id) : null;
     const messages = [...cleared.errors, ...mediaErrors];
+    if (status) messages.push(status);
     if (rowError) {
       messages.push(rowError.message || 'Removed from your closet on this device. The cloud copy could not be deleted.');
     }
@@ -233,9 +241,10 @@ export default function PrepWardrobe({ onOpenPaywall }) {
       return;
     }
     if (saved.localError) messages.push(saved.localError);
-    if (saved.remoteError && remoteFailure) {
+    if (saved.remoteError) {
       const detail = saved.remoteError.message ? ` ${saved.remoteError.message}` : '';
-      messages.push(`${remoteFailure}${detail}`);
+      const lead = remoteFailure || 'Saved on this device. The closet could not be saved to your profile.';
+      messages.push(`${lead}${detail}`);
     }
     if (messages.length) setClosetNotice(messages.join(' '));
   };
@@ -265,13 +274,14 @@ export default function PrepWardrobe({ onOpenPaywall }) {
     });
   };
 
-  const handleAddedPiece = (newItem) => {
+  const handleAddedPiece = (newItem, status = '') => {
     closetRev.current += 1;
     const next = [newItem, ...closetRef.current.filter((entry) => entry.id !== newItem.id)];
     closetRef.current = next;
     setCloset(next);
     void commitCloset(next, {
       remoteFailure: 'Saved on this device. The closet could not be saved to your profile.',
+      status,
     });
   };
 

@@ -149,6 +149,148 @@ export async function loadPersistedClosetItems(userId) {
   return state.items || [];
 }
 
+export function cleanBrand(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+export function skippedColumnNotice(columns) {
+  const names = [...new Set((columns || []).filter(Boolean))];
+  if (!names.length) return '';
+  if (names.length === 1) {
+    return `Saved to your closet. The ${names[0]} column could not be stored because it is missing from the schema cache.`;
+  }
+  return `Saved to your closet. These columns could not be stored because they are missing from the schema cache: ${names.join(', ')}.`;
+}
+
+export const WARDROBE_SCHEMA_FALLBACK_NOTICE = 'Saved on this device and in your profile closet. The wardrobe table could not store this piece because a column is missing from the schema cache.';
+
+function isSchemaCacheColumnError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const blob = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`.toLowerCase();
+  if (code === 'PGRST204') return true;
+  return blob.includes('schema cache') || blob.includes('could not find the');
+}
+
+function unrecognizedColumn(error) {
+  const blob = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`;
+  const patterns = [
+    /could not find the '([^']+)' column/i,
+    /could not find the "([^"]+)" column/i,
+    /column "([^"]+)" of relation "wardrobe_items"/i,
+    /column '([^']+)' of relation 'wardrobe_items'/i,
+  ];
+  for (const pattern of patterns) {
+    const match = blob.match(pattern);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function withCleanBrand(payload) {
+  return {
+    ...payload,
+    brand: cleanBrand(payload?.brand),
+  };
+}
+
+async function writeWardrobePayload(run, payload) {
+  let attempt = withCleanBrand(payload);
+  const stripped = [];
+  let lastError = null;
+  const maxTries = Object.keys(attempt).length + 1;
+
+  for (let i = 0; i < maxTries; i += 1) {
+    const { data, error } = await run(attempt);
+    if (!error) {
+      return { data: data ?? null, error: null, stripped, schemaError: false };
+    }
+    lastError = error;
+    if (!isSchemaCacheColumnError(error)) {
+      return { data: null, error, stripped, schemaError: false };
+    }
+    const column = unrecognizedColumn(error);
+    if (!column || !Object.prototype.hasOwnProperty.call(attempt, column)) {
+      return { data: null, error, stripped, schemaError: true };
+    }
+    const next = { ...attempt };
+    delete next[column];
+    stripped.push(column);
+    if (!Object.keys(next).length) {
+      return { data: null, error, stripped, schemaError: true };
+    }
+    attempt = next;
+  }
+
+  return { data: null, error: lastError, stripped, schemaError: true };
+}
+
+export async function insertWardrobeItem(userId, fields) {
+  const payload = withCleanBrand({
+    user_id: userId,
+    category: fields?.category ?? null,
+    brand: fields?.brand,
+    name: fields?.name ?? null,
+    primary_color_hex: fields?.hex ?? null,
+    vibe_tag: fields?.vibe ?? null,
+    weather_tag: fields?.weather ?? null,
+    image_url: fields?.imageUrl ?? null,
+  });
+  try {
+    return await writeWardrobePayload(
+      (body) => supabase.from('wardrobe_items').insert(body).select().single(),
+      payload,
+    );
+  } catch (err) {
+    return {
+      data: null,
+      error: err,
+      stripped: [],
+      schemaError: isSchemaCacheColumnError(err),
+    };
+  }
+}
+
+export async function updateWardrobeWearDates(items, lastWornAt) {
+  const stripped = new Set();
+  let firstError = null;
+  let schemaError = false;
+
+  for (const item of items || []) {
+    if (!item?.id || String(item.id).startsWith('default-')) continue;
+    const payload = withCleanBrand({
+      last_worn_at: lastWornAt,
+      brand: item.brand,
+    });
+    let result;
+    try {
+      result = await writeWardrobePayload(
+        (body) => supabase.from('wardrobe_items').update(body).eq('id', item.id),
+        payload,
+      );
+    } catch (err) {
+      result = {
+        error: err,
+        stripped: [],
+        schemaError: isSchemaCacheColumnError(err),
+      };
+    }
+    (result.stripped || []).forEach((column) => stripped.add(column));
+    if (result.error) {
+      if (!firstError) firstError = result.error;
+      if (result.schemaError) schemaError = true;
+    }
+  }
+
+  return { error: firstError, schemaError, stripped: [...stripped] };
+}
+
+function keepStoredCloset(userId, stored) {
+  if (readStoredCloset(userId) == null) writeStoredCloset(userId, stored);
+}
+
 export async function saveClosetSnapshot(userId, items, extraPatch = {}) {
   const stored = (items || []).map(asStoredClosetItem).filter(Boolean);
   const localError = writeStoredCloset(userId, stored);
@@ -158,8 +300,10 @@ export async function saveClosetSnapshot(userId, items, extraPatch = {}) {
       .from('profiles')
       .update({ wardrobe_closet: stored, ...extraPatch })
       .eq('id', userId);
+    if (error && !localError) keepStoredCloset(userId, stored);
     return { localError, remoteError: error || null };
   } catch (err) {
+    if (!localError) keepStoredCloset(userId, stored);
     return { localError, remoteError: err };
   }
 }

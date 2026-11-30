@@ -4,6 +4,12 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
 import { saveEncryptedPhoto } from '../utils/localPhotoVault';
+import {
+  WARDROBE_SCHEMA_FALLBACK_NOTICE,
+  cleanBrand,
+  insertWardrobeItem,
+  skippedColumnNotice,
+} from '../utils/wardrobeCloset';
 
 const SWATCH_PRESETS = [
   { name: 'Pure White', hex: '#F8F8F6' },
@@ -218,52 +224,55 @@ export default function AddClosetModal({ userId, currentCount, onClose, onSaved,
         photoNotice = stored.notice;
       }
 
+      const storedBrand = cleanBrand(brand);
       const piece = {
         category,
-        brand: brand.trim() || 'Custom',
+        brand: storedBrand,
         name: name.trim(),
         hex,
         vibe,
         weather,
       };
+      const displayBrand = storedBrand || 'Custom';
+      let status = photoNotice;
 
       if (userId) {
-        const { data, error } = await supabase
-          .from('wardrobe_items')
-          .insert({
-            user_id: userId,
-            category: piece.category,
-            brand: piece.brand,
-            name: piece.name,
-            primary_color_hex: piece.hex,
-            vibe_tag: piece.vibe,
-            weather_tag: piece.weather,
-            image_url: persistUrl,
-          })
-          .select()
-          .single();
+        const result = await insertWardrobeItem(userId, {
+          ...piece,
+          imageUrl: persistUrl,
+        });
 
-        if (error || !data) {
-          throw new Error(error?.message || 'Could not save this piece. Try again.');
+        if (result?.data) {
+          const skipped = skippedColumnNotice(result.stripped);
+          status = [skipped, photoNotice].filter(Boolean).join(' ');
+          onSaved(savedPiece({
+            id: result.data.id,
+            category: result.data.category || piece.category,
+            brand: result.data.brand || displayBrand,
+            name: result.data.name || piece.name,
+            hex: result.data.primary_color_hex || piece.hex,
+            vibe: result.data.vibe_tag || piece.vibe,
+            weather: result.data.weather_tag || piece.weather,
+          }, displayUrl || result.data.image_url, persistUrl || result.data.image_url), status);
+        } else if (result?.schemaError) {
+          status = [WARDROBE_SCHEMA_FALLBACK_NOTICE, photoNotice].filter(Boolean).join(' ');
+          onSaved(savedPiece({
+            id: crypto.randomUUID(),
+            ...piece,
+            brand: displayBrand,
+          }, displayUrl, persistUrl), status);
+        } else {
+          throw new Error(result?.error?.message || 'Could not save this piece. Try again.');
         }
-
-        onSaved(savedPiece({
-          id: data.id,
-          category: data.category,
-          brand: data.brand,
-          name: data.name,
-          hex: data.primary_color_hex,
-          vibe: data.vibe_tag,
-          weather: data.weather_tag,
-        }, displayUrl || data.image_url, persistUrl || data.image_url));
       } else {
         onSaved(savedPiece({
           id: crypto.randomUUID(),
           ...piece,
-        }, displayUrl, persistUrl));
+          brand: displayBrand,
+        }, displayUrl, persistUrl), status);
       }
 
-      if (photoNotice) onNotice?.(photoNotice);
+      if (status) onNotice?.(status);
       setSaving(false);
       onClose();
     } catch (err) {
