@@ -90,16 +90,13 @@ function SgRow({ club, maxAbs }) {
   return (
     <div className="min-h-[44px] py-1">
       <div className="flex items-center gap-3">
-        <div className="w-16 shrink-0">
-          <div className="text-sm font-bold">{shortName(club)}</div>
-          {identity ? <div className="text-[11px] leading-snug text-muted">{identity}</div> : null}
-        </div>
+        <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
         <div className="h-2 flex-1 rounded-full bg-elevated">
           <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
         </div>
         <div className="num-display w-12 text-right text-sm" style={{ color }}>{label}</div>
       </div>
-      <div className="mt-1 flex items-center gap-3 pl-16">
+      <div className="mt-1 flex items-center gap-3 pl-14">
         <div className="h-1.5 flex-1 rounded-full bg-elevated">
           <div className="h-1.5 rounded-full" style={{ width: `${biasWidth}%`, backgroundColor: bias == null ? 'transparent' : bias > 0 ? '#FACC15' : '#EF4444' }} />
         </div>
@@ -107,6 +104,7 @@ function SgRow({ club, maxAbs }) {
           {bias == null ? `Bias ${EM}` : `Bias ${bias > 0 ? '+' : ''}${bias}`}
         </div>
       </div>
+      {identity ? <div className="mt-0.5 text-[11px] leading-snug text-muted">{identity}</div> : null}
     </div>
   );
 }

@@ -251,14 +251,20 @@ export default function StockBag({ clubs, setClubs }) {
       });
   }, [user?.id, setClubs]);
 
+  const commitClubs = (next) => {
+    const saved = writeBag(next, { userId: user?.id });
+    setLiveClubs(saved);
+    setClubs(saved);
+  };
+
   const updateField = async (id, field, value) => {
-    const updated = liveClubs.map((c) => (c.id === id ? { ...c, [field]: value } : c));
-    setLiveClubs(updated);
-    setClubs(updated);
+    const stored = (field === 'make' || field === 'model') ? (value == null ? '' : String(value)) : value;
+    const updated = liveClubs.map((c) => (c.id === id ? { ...c, [field]: stored } : c));
+    commitClubs(updated);
 
     if (user?.id) {
       try {
-        const { error } = await supabase.from('golf_clubs').update({ [field]: value }).eq('id', id).eq('user_id', user.id);
+        const { error } = await supabase.from('golf_clubs').update({ [field]: stored }).eq('id', id).eq('user_id', user.id);
         if (error && (field === 'make' || field === 'model')) return;
       } catch {
         // The bag on this device already has the edit.
@@ -281,13 +287,12 @@ export default function StockBag({ clubs, setClubs }) {
       shot_shape: 'Straight',
       grip_model: 'Golf Pride MCC',
       rounds_on_grip: 0,
-      make: newMake,
-      model: newModel,
+      make: newMake == null ? '' : String(newMake),
+      model: newModel == null ? '' : String(newModel),
     };
 
     const next = [...liveClubs, newItem].sort((a, b) => b.carry_yards - a.carry_yards);
-    setLiveClubs(next);
-    setClubs(next);
+    commitClubs(next);
     setNewClubName('');
     setNewMake('');
     setNewModel('');
@@ -320,8 +325,7 @@ export default function StockBag({ clubs, setClubs }) {
 
   const removeClub = async (id) => {
     const next = liveClubs.filter((c) => c.id !== id);
-    setLiveClubs(next);
-    setClubs(next);
+    commitClubs(next);
     if (user?.id) {
       try {
         await supabase.from('golf_clubs').delete().eq('id', id).eq('user_id', user.id);
@@ -483,9 +487,14 @@ export default function StockBag({ clubs, setClubs }) {
 
         {leadWedge && (
           <div className="p-2.5 rounded-xl border flex items-center justify-between text-xs" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--accent-emerald)' }}>
-            <span className="flex items-center gap-1.5">
-              <Sparkles size={13} style={{ color: 'var(--accent-emerald)' }} />
-              <strong>Primary Greenside Wedge:</strong> {leadWedge.club_type} ({leadWedge.bounce_grind})
+            <span className="flex min-w-0 flex-col">
+              <span className="flex items-center gap-1.5">
+                <Sparkles size={13} style={{ color: 'var(--accent-emerald)' }} />
+                <strong>Primary Greenside Wedge:</strong> {leadWedge.club_type} ({leadWedge.bounce_grind})
+              </span>
+              {clubMakeModel(leadWedge) ? (
+                <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{clubMakeModel(leadWedge)}</span>
+              ) : null}
             </span>
             <span className={`font-mono text-[11px] ${tabularNumsClass}`} style={{ color: 'var(--accent-emerald)' }}>
               {formatDistance(leadWedge.carry_yards)} carry
@@ -506,6 +515,9 @@ export default function StockBag({ clubs, setClubs }) {
               >
                 <div>
                   <div className="font-semibold">{w.club_type}</div>
+                  {clubMakeModel(w) ? (
+                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{clubMakeModel(w)}</div>
+                  ) : null}
                   <div className="text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>
                     Bounce/Grind: {w.bounce_grind}
                   </div>
