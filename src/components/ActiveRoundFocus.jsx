@@ -108,7 +108,6 @@ export default function ActiveRoundFocus({
   const [greenOpen, setGreenOpen] = useState(false);
   const [strategyOpen, setStrategyOpen] = useState(false);
   const [manualClubKey, setManualClubKey] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const count = holeCount === 9 ? 9 : 18;
   const holes = Array.from({ length: count }, (_, index) => index + 1);
   const rawPin = finiteOrBlank(pinYards);
@@ -155,7 +154,6 @@ export default function ActiveRoundFocus({
   useEffect(() => {
     setGreenOpen(false);
     setStrategyOpen(false);
-    setPickerOpen(false);
     setManualClubKey('');
     onViewChange?.('hole');
     onStrategyChange?.(false);
@@ -426,53 +424,7 @@ export default function ActiveRoundFocus({
             </button>
           </div>
         </div>
-      ) : (
-        <>
-          {pickerOpen ? (
-            <div
-              className="pointer-events-auto absolute left-2 z-50 max-h-56 w-52 overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0D0C]/95 p-1.5 backdrop-blur-md"
-              style={{ bottom: 'calc(8.75rem + env(safe-area-inset-bottom))' }}
-              role="listbox"
-              aria-label="Club"
-            >
-              {bagClubs.map((club, index) => {
-                const key = clubKey(club, index);
-                const selected = manualClubKey ? key === manualClubKey : club === matched;
-                const line = clubMakeModel(club);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => { setManualClubKey(key); setPickerOpen(false); }}
-                    className={`flex min-h-[44px] w-full flex-col items-start justify-center rounded-xl px-2 text-left ${selected ? 'bg-white/10' : ''}`}
-                  >
-                    <span className="text-xs font-semibold">{club?.club_type || club?.name || 'Club'}</span>
-                    {line ? <span className="text-[11px] text-white/60">{line}</span> : null}
-                  </button>
-                );
-              })}
-              {manualClubKey ? (
-                <button type="button" onClick={() => { setManualClubKey(''); setPickerOpen(false); }} className="min-h-[44px] w-full rounded-xl text-xs font-semibold text-white/70">
-                  Use suggestion
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setPickerOpen((open) => !open)}
-            aria-expanded={pickerOpen}
-            className="pointer-events-auto absolute left-2 z-50 max-w-[12.5rem] rounded-full border border-[#D4AF37]/50 bg-[#0B0D0C]/90 px-3 py-1.5 text-left backdrop-blur-md"
-            style={{ bottom: 'calc(4.25rem + env(safe-area-inset-bottom))' }}
-          >
-            <div className="text-[9px] font-semibold uppercase tracking-wider text-[#D4AF37]">Club Suggestion</div>
-            <div className="truncate text-sm font-bold leading-tight">{clubName}</div>
-            {suggestionLine ? <div className="truncate text-[11px] text-white/60">{suggestionLine}</div> : null}
-          </button>
-        </>
-      )}
+      ) : null}
 
       <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-50 flex items-stretch gap-2 bg-[#0B0D0C]/85 px-2 pt-2 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
         <div className="flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-2xl border border-white/10">
