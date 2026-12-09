@@ -41,6 +41,128 @@ function layerKind(item) {
   return 'either';
 }
 
+const RAIN_PROB = 40;
+
+function itemText(item) {
+  return `${item?.name || ''} ${item?.brand || ''}`.toLowerCase();
+}
+
+function isShorts(item) {
+  return /short/.test(itemText(item));
+}
+
+function isLongPants(item) {
+  return /pant|trouser/.test(itemText(item)) && !isShorts(item);
+}
+
+function isJacketOrQuarterZip(item) {
+  return /jacket|quarter[\s-]?zip|q-zip/.test(itemText(item));
+}
+
+function isColdLayer(item) {
+  return isJacketOrQuarterZip(item) || /pullover|fleece|sweater/.test(itemText(item));
+}
+
+function isWindResistant(item) {
+  return /wind|shell|jacket|windbreaker/.test(itemText(item));
+}
+
+function isBreathablePolo(item) {
+  return /polo/.test(itemText(item)) && item?.weather !== 'cool';
+}
+
+function finiteOrNull(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function knownWeather(weather) {
+  if (!weather || weather.unavailable === true) return null;
+  const tempF = finiteOrNull(weather.tempF);
+  const windMph = finiteOrNull(weather.windMph);
+  const precipProb = finiteOrNull(weather.precipProb);
+  if (tempF == null && windMph == null && precipProb == null) return null;
+  return { tempF, windMph, precipProb };
+}
+
+/** Cold, wind, or rain is Stay-On ("hard"). Warm and dry is Quick-Shed ("easy"). */
+export function layeringModeForWeather(weather) {
+  const sample = knownWeather(weather);
+  if (!sample) return null;
+  const cold = sample.tempF != null && sample.tempF < 62;
+  const windy = sample.windMph != null && sample.windMph >= 15;
+  const rain = sample.precipProb != null && sample.precipProb >= RAIN_PROB;
+  return cold || windy || rain ? 'hard' : 'easy';
+}
+
+/** Temperatures the outfit picker can trust. Unavailable forecasts stay null. */
+export function outfitWeatherFromForecast(forecast) {
+  if (!forecast || forecast.source !== 'open-meteo') return null;
+  return knownWeather(forecast);
+}
+
+export function fitWeatherNote(weather) {
+  const sample = knownWeather(weather);
+  const mode = layeringModeForWeather(sample);
+  if (!sample || !mode) return '';
+  const bits = [];
+  if (sample.tempF != null) bits.push(`${Math.round(sample.tempF)}°F`);
+  if (sample.windMph != null) bits.push(`${Math.round(sample.windMph)} mph wind`);
+  if (sample.precipProb != null && sample.precipProb >= RAIN_PROB) {
+    bits.push(`${Math.round(sample.precipProb)}% chance of rain`);
+  }
+  const why = [];
+  if (sample.tempF != null && sample.tempF < 62) why.push('long pants and a jacket or quarter-zip');
+  if (sample.windMph != null && sample.windMph >= 15) why.push('prefer a wind-resistant layer');
+  if (sample.tempF != null && sample.tempF >= 74) why.push('shorts and a breathable polo');
+  if (sample.precipProb != null && sample.precipProb >= RAIN_PROB) why.push('layers that can stay on in the rain');
+  if (!why.length) {
+    why.push(mode === 'hard' ? 'layers that stay on' : 'light layers for mild, dry weather');
+  }
+  const label = mode === 'hard' ? 'Stay-On' : 'Quick-Shed';
+  return `${bits.join(' · ')} — ${why.join(', ')}. ${label}.`;
+}
+
+function preferredPieces(slot, closet, predicate) {
+  const owned = (closet || []).filter((item) => (
+    item && item.category === slot.category && item.id && item.name && predicate(item)
+  ));
+  if (owned.length) return owned;
+  return (DEFAULTS[slot.key] || []).filter(predicate).map((item) => ({ ...item }));
+}
+
+function applyWeatherPreferences(pools, closet, weather) {
+  const sample = knownWeather(weather);
+  if (!sample) return pools;
+  const next = pools.slice();
+  const slotIndex = (key) => FIT_SLOTS.findIndex((slot) => slot.key === key);
+  const usePreferred = (key, predicate) => {
+    const index = slotIndex(key);
+    if (index < 0) return;
+    const preferred = preferredPieces(FIT_SLOTS[index], closet, predicate);
+    if (preferred.length) next[index] = preferred;
+  };
+
+  if (sample.tempF != null && sample.tempF < 62) {
+    usePreferred('bottom', isLongPants);
+    const layerIndex = slotIndex('layer');
+    if (layerIndex >= 0) {
+      const jackets = preferredPieces(FIT_SLOTS[layerIndex], closet, isJacketOrQuarterZip);
+      const coldLayers = jackets.length ? jackets : preferredPieces(FIT_SLOTS[layerIndex], closet, isColdLayer);
+      if (coldLayers.length) next[layerIndex] = coldLayers;
+    }
+  } else if (sample.tempF != null && sample.tempF >= 74) {
+    usePreferred('bottom', isShorts);
+    usePreferred('top', isBreathablePolo);
+  }
+
+  if (sample.windMph != null && sample.windMph >= 15) {
+    usePreferred('layer', isWindResistant);
+  }
+  return next;
+}
+
 /** Quick-Shed is internal mode "easy". Stay-On is internal mode "hard". */
 export function matchesLayerMode(item, mode) {
   if (!item) return false;
@@ -99,9 +221,13 @@ export function fitPieces(fit) {
  * Pick one piece per slot. When any slot has at least two choices, the result
  * is never the same five-piece combination as `previous`.
  */
-export function randomizeFit({ closet = [], mode = 'easy', previous = null } = {}) {
+export function randomizeFit({ closet = [], mode = 'easy', previous = null, weather = null } = {}) {
   const safeMode = mode === 'hard' ? 'hard' : 'easy';
-  const pools = FIT_SLOTS.map((slot) => poolForSlot(slot, closet, safeMode));
+  const pools = applyWeatherPreferences(
+    FIT_SLOTS.map((slot) => poolForSlot(slot, closet, safeMode)),
+    closet,
+    weather,
+  );
   const canVary = pools.some((pool) => pool.length >= 2);
   const previousKey = combinationKey(previous);
   let fit = draw(pools);

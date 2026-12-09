@@ -4,12 +4,11 @@ import CourseSearchField, { MultiCoursePill, courseCityState, isMultiCourseFacil
 import CourseAddressLine from './CourseAddressLine';
 import { formatCourseAddress } from '../utils/courseGeometryService';
 import { useAuth } from '../context/AuthContext';
-import { randomizeFit } from '../utils/fitRandomizer';
+import { outfitWeatherFromForecast, randomizeFit } from '../utils/fitRandomizer';
 import {
-  DEFAULT_LAYERING_MODE,
-  fetchTeeWindowForecast,
   loadWardrobeCloset,
   saveUpcomingRound,
+  withTeeTimeForecast,
 } from '../utils/upcomingRound';
 
 function splitDateTime(value) {
@@ -17,25 +16,6 @@ function splitDateTime(value) {
   if (!text.includes('T')) return { date: '', time: '' };
   const [date, time] = text.split('T');
   return { date: date || '', time: (time || '').slice(0, 5) };
-}
-
-function layeringForSave(result) {
-  const forecastMode = result?.mode === 'hard' || result?.mode === 'easy' ? result.mode : '';
-  const tempsReady = result?.unavailable === false
-    && Number.isFinite(result.tempF)
-    && Number.isFinite(result.windMph);
-  if (!forecastMode || !tempsReady) {
-    return { mode: DEFAULT_LAYERING_MODE, forecast: { unavailable: true } };
-  }
-  return {
-    mode: forecastMode,
-    forecast: {
-      unavailable: false,
-      tempF: result.tempF,
-      windMph: result.windMph,
-      swingF: Number.isFinite(result.swingF) ? result.swingF : null,
-    },
-  };
 }
 
 export default function ScheduleRoundSheet({ open, onClose, initialCourse = null, initialTee = '' }) {
@@ -73,14 +53,7 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
     try {
       const lat = course.lat ?? null;
       const lng = course.lon ?? course.lng ?? null;
-      let forecastResult = { unavailable: true };
-      if (lat != null && lng != null) {
-        forecastResult = await fetchTeeWindowForecast({ lat, lng, teeDate, teeTime });
-      }
-      const { mode, forecast } = layeringForSave(forecastResult);
-      const closet = await loadWardrobeCloset(user?.id);
-      const fit = randomizeFit({ closet, mode, previous: null });
-      await saveUpcomingRound({
+      const scheduled = await withTeeTimeForecast({
         courseId: course.publicId || course.course_id || course.id || '',
         courseName: course.name,
         city: course.city || '',
@@ -93,11 +66,13 @@ export default function ScheduleRoundSheet({ open, onClose, initialCourse = null
         lng,
         teeDate,
         teeTime,
-        forecast,
-        mode,
-        fit,
+        teeTimeIso: `${teeDate}T${teeTime}`,
         locked: false,
-      }, user?.id);
+      });
+      const closet = await loadWardrobeCloset(user?.id);
+      const weather = outfitWeatherFromForecast(scheduled.forecast);
+      const fit = randomizeFit({ closet, mode: scheduled.mode, weather, previous: null });
+      await saveUpcomingRound({ ...scheduled, fit }, user?.id);
       setSaving(false);
       onClose?.();
     } catch (err) {

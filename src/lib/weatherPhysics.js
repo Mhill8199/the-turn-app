@@ -113,6 +113,126 @@ export async function fetchCourseWeather(lat, lon) {
   };
 }
 
+function finiteCoord(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Wall-clock tee hour. Golf tee times are local, so a trailing offset is ignored. */
+function teeHourKey(teeTimeIso) {
+  const match = String(teeTimeIso || '').trim().match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}):(\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[2]);
+  const minute = Number(match[3]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+  return { date: match[1], hourKey: `${match[1]}T${match[2]}` };
+}
+
+function conditionLabelFromCode(code) {
+  const value = Number(code);
+  if (!Number.isFinite(value)) return 'Forecast';
+  if (value === 0) return 'Clear';
+  if (value === 1) return 'Mainly clear';
+  if (value === 2) return 'Partly cloudy';
+  if (value === 3) return 'Overcast';
+  if (value === 45 || value === 48) return 'Fog';
+  if (value >= 51 && value <= 57) return 'Drizzle';
+  if (value >= 61 && value <= 67) return 'Rain';
+  if (value >= 71 && value <= 77) return 'Snow';
+  if (value >= 80 && value <= 82) return 'Showers';
+  if (value === 85 || value === 86) return 'Snow showers';
+  if (value >= 95) return 'Thunderstorm';
+  return 'Forecast';
+}
+
+function unavailableForecast(source) {
+  return {
+    tempF: null,
+    feelsLikeF: null,
+    windMph: null,
+    precipProb: null,
+    conditionLabel: 'Forecast unavailable',
+    source,
+  };
+}
+
+async function forecastFromCurrentCourseWeather(lat, lng) {
+  const latitude = finiteCoord(lat);
+  const longitude = finiteCoord(lng);
+  if (latitude == null || longitude == null) return null;
+  try {
+    const current = await fetchCourseWeather(latitude, longitude);
+    if (!Number.isFinite(current?.tempF)) return null;
+    return {
+      tempF: current.tempF,
+      feelsLikeF: null,
+      windMph: Number.isFinite(current.windSpeedMph) ? current.windSpeedMph : null,
+      precipProb: null,
+      conditionLabel: 'Current conditions',
+      source: 'open-meteo-current',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchHourlyTeeTime({ lat, lng, teeTimeIso }) {
+  const latitude = finiteCoord(lat);
+  const longitude = finiteCoord(lng);
+  const tee = teeHourKey(teeTimeIso);
+  if (latitude == null || longitude == null || !tee) return null;
+
+  const url = new URL('https://api.open-meteo.com/v1/forecast');
+  url.searchParams.set('latitude', String(latitude));
+  url.searchParams.set('longitude', String(longitude));
+  url.searchParams.set('hourly', 'temperature_2m,apparent_temperature,wind_speed_10m,precipitation_probability,weather_code');
+  url.searchParams.set('temperature_unit', 'fahrenheit');
+  url.searchParams.set('wind_speed_unit', 'mph');
+  url.searchParams.set('timezone', 'auto');
+  url.searchParams.set('start_date', tee.date);
+  url.searchParams.set('end_date', tee.date);
+
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = await res.json();
+  const times = data?.hourly?.time || [];
+  const index = times.findIndex((stamp) => String(stamp).slice(0, 13) === tee.hourKey);
+  if (index < 0) return null;
+
+  const temp = Number(data.hourly?.temperature_2m?.[index]);
+  if (!Number.isFinite(temp)) return null;
+  const feels = Number(data.hourly?.apparent_temperature?.[index]);
+  const wind = Number(data.hourly?.wind_speed_10m?.[index]);
+  const precip = Number(data.hourly?.precipitation_probability?.[index]);
+  return {
+    tempF: Math.round(temp),
+    feelsLikeF: Number.isFinite(feels) ? Math.round(feels) : null,
+    windMph: Number.isFinite(wind) ? Math.round(wind) : null,
+    precipProb: Number.isFinite(precip) ? Math.round(precip) : null,
+    conditionLabel: conditionLabelFromCode(data.hourly?.weather_code?.[index]),
+    source: 'open-meteo',
+  };
+}
+
+/**
+ * Keyless Open-Meteo hourly forecast for the scheduled tee-time hour.
+ * Falls back to current course weather, then to a labeled unavailable result.
+ * This module has no seasonal baseline, so a failed lookup does not invent a temperature.
+ */
+export async function getTeeTimeForecast({ lat, lng, teeTimeIso } = {}) {
+  try {
+    const hourly = await fetchHourlyTeeTime({ lat, lng, teeTimeIso });
+    if (hourly) return hourly;
+  } catch {
+    // Hourly lookup failed. Try the current course weather helper next.
+  }
+  const current = await forecastFromCurrentCourseWeather(lat, lng);
+  if (current) return current;
+  return unavailableForecast('unavailable');
+}
+
 export function degreesToCompass(deg) {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   return dirs[Math.round(deg / 45) % 8];

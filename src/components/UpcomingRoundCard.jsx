@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import ScheduleRoundSheet from './ScheduleRoundSheet';
 import { useAuth } from '../context/AuthContext';
-import { FIT_SLOTS, fitPieces, randomizeFit } from '../utils/fitRandomizer';
+import { FIT_SLOTS, fitPieces, fitWeatherNote, outfitWeatherFromForecast, randomizeFit } from '../utils/fitRandomizer';
 import {
   UPCOMING_EVENT,
+  formatWeatherPill,
   loadWardrobeCloset,
   readUpcomingRound,
+  roundNeedsForecast,
   saveLockedFit,
   saveUpcomingRound,
+  withTeeTimeForecast,
 } from '../utils/upcomingRound';
 import CourseAddressLine from './CourseAddressLine';
 
@@ -33,13 +36,51 @@ export default function UpcomingRoundCard() {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    const current = readUpcomingRound();
+    if (!current || !roundNeedsForecast(current)) return undefined;
+    (async () => {
+      try {
+        const scheduled = await withTeeTimeForecast(current);
+        if (cancelled) return;
+        const latest = readUpcomingRound();
+        if (!latest || !roundNeedsForecast(latest)) return;
+        const next = { ...latest, ...scheduled, fit: latest.fit, locked: latest.locked };
+        if (!latest.locked) {
+          const closet = await loadWardrobeCloset(user?.id);
+          next.fit = randomizeFit({
+            closet,
+            mode: scheduled.mode,
+            weather: outfitWeatherFromForecast(scheduled.forecast),
+            previous: latest.fit,
+          });
+        }
+        if (cancelled) return;
+        await saveUpcomingRound(next, user?.id);
+        setRound(next);
+      } catch {
+        // Leave the card without a made-up temperature.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
   const shuffle = async () => {
     if (!round) return;
     setBusy(true);
     setError('');
     try {
       const closet = await loadWardrobeCloset(user?.id);
-      const fit = randomizeFit({ closet, mode: round.mode === 'hard' ? 'hard' : 'easy', previous: round.fit });
+      const weather = outfitWeatherFromForecast(round.forecast);
+      const fit = randomizeFit({
+        closet,
+        mode: round.mode === 'hard' ? 'hard' : 'easy',
+        weather,
+        previous: round.fit,
+      });
       const next = { ...round, fit, locked: false };
       await saveUpcomingRound(next, user?.id);
       setRound(next);
@@ -73,7 +114,8 @@ export default function UpcomingRoundCard() {
 
   const pieces = fitPieces(round?.fit);
   const forecast = round?.forecast;
-  const forecastReady = forecast && forecast.unavailable === false && Number.isFinite(forecast.tempF);
+  const weatherNote = fitWeatherNote(outfitWeatherFromForecast(forecast));
+  const forecastReady = formatWeatherPill(forecast) !== 'Forecast unavailable';
 
   return (
     <section className="space-y-3 rounded-3xl border border-line bg-card p-4 text-ink">
@@ -95,16 +137,18 @@ export default function UpcomingRoundCard() {
             <p className="text-sm font-semibold">{round.courseName}</p>
             <CourseAddressLine course={{ ...round, name: round.courseName }} className="mt-1" />
             <p className="text-sm tabular-nums text-muted">{round.teeDate} · {round.teeTime}</p>
-            <p className="text-sm tabular-nums text-muted">
-              {forecastReady
-                ? `${forecast.tempF}°F · ${forecast.windMph} mph wind · ${modeLabel(round.mode)}`
-                : `Forecast unavailable · ${modeLabel(round.mode)}`}
+            <p className="mt-2">
+              <span className="inline-flex min-h-[32px] items-center rounded-full border border-line bg-canvas px-3 text-xs font-medium tabular-nums text-ink">
+                {formatWeatherPill(forecast)}
+              </span>
             </p>
+            <p className="text-sm text-muted">{modeLabel(round.mode)}</p>
             {forecastReady ? null : (
               <p className="text-xs text-muted">
                 Layering defaulted to {modeLabel(round.mode)} because the forecast was unavailable.
               </p>
             )}
+            {weatherNote ? <p className="text-xs text-muted">{weatherNote}</p> : null}
           </div>
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Recommended Fit</h3>

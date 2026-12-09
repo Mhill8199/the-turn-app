@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react';
+﻿import { useState, useEffect, useMemo, useRef } from 'react';
 import RoundWarmupModal from '../components/RoundWarmupModal';
 import { Sparkles, Sliders, Image, Palette, Lock, RefreshCw, Check, Plus, Luggage, Trash2 } from 'lucide-react';
 import AddClosetModal from '../components/AddClosetModal';
@@ -7,11 +7,12 @@ import WardrobeFlatLay from '../components/WardrobeFlatLay';
 import VirtualTryOnStudio from '../components/VirtualTryOnStudio';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
-import { fitPieces, randomizeFit } from '../utils/fitRandomizer';
+import { fitPieces, fitWeatherNote, layeringModeForWeather, outfitWeatherFromForecast, randomizeFit } from '../utils/fitRandomizer';
 import {
   LOCKED_FIT_KEY,
   UPCOMING_EVENT,
   UPCOMING_KEY,
+  formatWeatherPill,
   readLockedFit,
   readUpcomingRound,
   saveLockedFit,
@@ -87,7 +88,9 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   const { user, profile } = useAuth();
   const proAccess = hasProAccess(profile);
   const [closet, setCloset] = useState(INITIAL_CLOSET);
-  const [mode, setMode] = useState('easy');
+  const [roundForecast, setRoundForecast] = useState(() => readUpcomingRound()?.forecast || null);
+  const [hasUpcoming, setHasUpcoming] = useState(() => Boolean(readUpcomingRound()));
+  const [mode, setMode] = useState(() => layeringModeForWeather(outfitWeatherFromForecast(readUpcomingRound()?.forecast)) || 'easy');
   const [visualMode, setVisualMode] = useState('no-pics');
   const [weather, setWeather] = useState(() => {
     try {
@@ -108,9 +111,24 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   const [prepSurface, setPrepSurface] = useState('wardrobe');
   const [warmupOpen, setWarmupOpen] = useState(false);
   const [closetNotice, setClosetNotice] = useState('');
-  const [fit, setFit] = useState(() => randomizeFit({ closet: INITIAL_CLOSET, mode: 'easy' }));
+  const [fit, setFit] = useState(() => {
+    const weather = outfitWeatherFromForecast(readUpcomingRound()?.forecast);
+    return randomizeFit({
+      closet: INITIAL_CLOSET,
+      mode: layeringModeForWeather(weather) || 'easy',
+      weather,
+    });
+  });
   const closetKey = closet.map((item) => item.id).join('|');
-  const seenFitKey = useRef(`${closetKey}|easy`);
+  const outfitWeather = useMemo(
+    () => outfitWeatherFromForecast(roundForecast),
+    [roundForecast],
+  );
+  const weatherKey = outfitWeather
+    ? `${outfitWeather.tempF}|${outfitWeather.windMph}|${outfitWeather.precipProb}`
+    : '';
+  const seenFitKey = useRef(`${closetKey}|${mode}|${weatherKey}`);
+  const forecastId = useRef('');
   const heldFit = useRef(null);
   const closetRev = useRef(0);
   const closetRef = useRef(closet);
@@ -124,7 +142,39 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   }, [closetNotice]);
 
   useEffect(() => {
-    const nextKey = `${closetKey}|${mode}`;
+    const syncForecast = () => {
+      const upcoming = readUpcomingRound();
+      const forecast = upcoming?.forecast || null;
+      const id = [
+        upcoming ? 'round' : '',
+        upcoming?.courseId,
+        upcoming?.teeDate,
+        upcoming?.teeTime,
+        forecast?.source,
+        forecast?.unavailable,
+        forecast?.tempF,
+        forecast?.windMph,
+        forecast?.precipProb,
+        forecast?.conditionLabel,
+      ].join('|');
+      setHasUpcoming(Boolean(upcoming));
+      if (forecastId.current === id) return;
+      forecastId.current = id;
+      setRoundForecast(forecast);
+      const nextMode = layeringModeForWeather(outfitWeatherFromForecast(forecast));
+      if (nextMode) setMode(nextMode);
+    };
+    syncForecast();
+    window.addEventListener(UPCOMING_EVENT, syncForecast);
+    window.addEventListener('storage', syncForecast);
+    return () => {
+      window.removeEventListener(UPCOMING_EVENT, syncForecast);
+      window.removeEventListener('storage', syncForecast);
+    };
+  }, []);
+
+  useEffect(() => {
+    const nextKey = `${closetKey}|${mode}|${weatherKey}`;
     if (seenFitKey.current === nextKey) return;
     seenFitKey.current = nextKey;
     if (heldFit.current) {
@@ -133,9 +183,9 @@ export default function PrepWardrobe({ onOpenPaywall }) {
       setLockedIn(false);
       return;
     }
-    setFit(randomizeFit({ closet, mode, previous: null }));
+    setFit(randomizeFit({ closet, mode, weather: outfitWeather, previous: null }));
     setLockedIn(false);
-  }, [closet, closetKey, mode]);
+  }, [closet, closetKey, mode, weatherKey, outfitWeather]);
 
   useEffect(() => {
     const revAtStart = closetRev.current;
@@ -186,7 +236,7 @@ export default function PrepWardrobe({ onOpenPaywall }) {
   const activeOutfit = fitPieces(fit);
 
   const shuffleFit = () => {
-    setFit((current) => randomizeFit({ closet, mode, previous: current }));
+    setFit((current) => randomizeFit({ closet, mode, weather: outfitWeather, previous: current }));
     setLockedIn(false);
   };
 
@@ -350,9 +400,16 @@ export default function PrepWardrobe({ onOpenPaywall }) {
       ) : (
       <>
       <div className="rounded-3xl p-4 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-        <div className="flex items-center justify-between text-xs uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-          <span>Pre-Round Prep • Sat 7:00 AM</span>
-          <span className="font-mono font-semibold" style={{ color: 'var(--accent-emerald)' }}>56°F → 74°F</span>
+        <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+          <span>Pre-Round Prep</span>
+          {hasUpcoming ? (
+            <span
+              className="inline-flex min-h-[32px] items-center rounded-full border px-3 font-mono text-xs font-semibold normal-case tabular-nums"
+              style={{ color: 'var(--accent-emerald)', borderColor: 'var(--border-subtle)' }}
+            >
+              {formatWeatherPill(roundForecast)}
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center justify-between mt-1">
           <h2 className="text-lg font-semibold">Wardrobe & Layering</h2>
@@ -483,6 +540,9 @@ export default function PrepWardrobe({ onOpenPaywall }) {
           <h3 className="font-semibold text-base">Recommended Lineup</h3>
           <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Syncs to Foursome</span>
         </div>
+        {fitWeatherNote(outfitWeather) ? (
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{fitWeatherNote(outfitWeather)}</p>
+        ) : null}
 
         <div className="space-y-2.5">
           {closet.length === 0 && (

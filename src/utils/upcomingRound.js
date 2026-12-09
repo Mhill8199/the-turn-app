@@ -1,4 +1,6 @@
+import { getTeeTimeForecast } from '../lib/weatherPhysics';
 import { supabase } from '../lib/supabase';
+import { layeringModeForWeather } from './fitRandomizer';
 import { loadPersistedClosetItems } from './wardrobeCloset';
 
 export const UPCOMING_KEY = 'the-turn-upcoming-round';
@@ -81,6 +83,89 @@ export async function loadWardrobeCloset(userId) {
 
 /** Used only when the tee-window forecast cannot be loaded. Quick-Shed is internal mode "easy". */
 export const DEFAULT_LAYERING_MODE = 'easy';
+
+/** A stored hourly success, a recorded miss, or a legacy temperature snapshot. */
+export function roundNeedsForecast(round) {
+  const forecast = round?.forecast;
+  if (!forecast || typeof forecast !== 'object') return true;
+  if (forecast.source) return false;
+  if (forecast.unavailable !== true && forecast.tempF != null && Number.isFinite(Number(forecast.tempF))) return false;
+  return true;
+}
+
+export function snapshotForecast(raw) {
+  const temp = finiteOrNull(raw?.tempF);
+  const hourly = raw?.source === 'open-meteo' && temp != null;
+  if (!hourly) {
+    return {
+      tempF: null,
+      feelsLikeF: null,
+      windMph: null,
+      precipProb: null,
+      conditionLabel: 'Forecast unavailable',
+      source: raw?.source && raw.source !== 'open-meteo' ? raw.source : 'unavailable',
+      unavailable: true,
+    };
+  }
+  const feels = finiteOrNull(raw.feelsLikeF);
+  const wind = finiteOrNull(raw.windMph);
+  const precip = finiteOrNull(raw.precipProb);
+  return {
+    tempF: Math.round(temp),
+    feelsLikeF: feels == null ? null : Math.round(feels),
+    windMph: wind == null ? null : Math.round(wind),
+    precipProb: precip == null ? null : Math.round(precip),
+    conditionLabel: raw.conditionLabel || 'Forecast',
+    source: 'open-meteo',
+    unavailable: false,
+  };
+}
+
+function finiteOrNull(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+export function formatWeatherPill(forecast) {
+  const temp = finiteOrNull(forecast?.tempF);
+  const wind = finiteOrNull(forecast?.windMph);
+  const failedSource = forecast?.source && forecast.source !== 'open-meteo';
+  const live = forecast && forecast.unavailable !== true && !failedSource && temp != null;
+  if (!live) return 'Forecast unavailable';
+  const parts = [`${Math.round(temp)}°F`];
+  if (Number.isFinite(wind)) parts.push(`${Math.round(wind)} mph wind`);
+  if (forecast.conditionLabel && forecast.conditionLabel !== 'Forecast unavailable') {
+    parts.push(forecast.conditionLabel);
+  }
+  return parts.join(' · ');
+}
+
+export function teeTimeIsoFromRound(round) {
+  if (round?.teeTimeIso) return round.teeTimeIso;
+  if (round?.teeDate && round?.teeTime) return `${round.teeDate}T${round.teeTime}`;
+  return '';
+}
+
+/** Fetch the tee-time forecast and attach it. A miss is stored with no temperature. */
+export async function withTeeTimeForecast(round) {
+  const teeTimeIso = teeTimeIsoFromRound(round);
+  let raw = null;
+  try {
+    raw = await getTeeTimeForecast({
+      lat: round?.lat,
+      lng: round?.lng,
+      teeTimeIso,
+    });
+  } catch {
+    raw = null;
+  }
+  const forecast = snapshotForecast(raw);
+  const mode = forecast.unavailable
+    ? (round?.mode === 'hard' || round?.mode === 'easy' ? round.mode : DEFAULT_LAYERING_MODE)
+    : (layeringModeForWeather(forecast) || DEFAULT_LAYERING_MODE);
+  return { ...round, teeTimeIso, forecast, mode };
+}
 
 const PRECIP_CODES = new Set([
   51, 53, 55, 56, 57,
