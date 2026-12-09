@@ -6,6 +6,63 @@ import { useUnits } from '../utils/distanceUnits';
 import GolfBallPicker from '../components/GolfBallPicker';
 import { CUSTOM_GOLF_BALL, GOLF_BALL_CATEGORIES, GOLF_BALL_FINISHES, POPULAR_GOLF_BALLS, normalizeGolfBallFinish } from '../data/popularGolfBalls';
 import { GAMER_BALL_UPDATED_EVENT, loadGamerBall, normalizeGamerBall, saveGamerBall } from '../utils/gamerBall';
+import { BAG_EVENT, BAG_KEY, BAG_STORAGE_KEY, CLUB_MAKES, clubMakeModel, mirrorBagLocal, normalizeBag, readBag, writeBag } from '../utils/clubBag';
+
+const CLUB_CATEGORIES = [
+  { id: 'Driver', label: 'Drivers', name: 'Driver' },
+  { id: 'Wood', label: 'Woods', name: '3-Wood' },
+  { id: 'Hybrid', label: 'Hybrids', name: '4-Hybrid' },
+  { id: 'Iron', label: 'Irons', name: '7-Iron' },
+  { id: 'Wedge', label: 'Wedges', name: '56° Wedge' },
+  { id: 'Putter', label: 'Putters', name: 'Putter' },
+];
+
+function MakeModelFields({ make, model, onMake, onModel }) {
+  return (
+    <div className="space-y-2">
+      <div>
+        <div className="mb-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>Make</div>
+        <div className="flex flex-wrap gap-1.5">
+          {CLUB_MAKES.map((brand) => {
+            const selected = make === brand;
+            return (
+              <button
+                key={brand}
+                type="button"
+                onClick={() => onMake(brand)}
+                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${selected ? 'border-turn bg-turn text-[var(--on-accent)]' : ''}`}
+                style={selected ? undefined : { borderColor: 'var(--border-subtle)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                {brand}
+              </button>
+            );
+          })}
+        </div>
+        <input
+          type="text"
+          aria-label="Club make"
+          placeholder="Custom make"
+          value={make}
+          onChange={(event) => onMake(event.target.value)}
+          className="mt-2 min-h-[44px] w-full rounded-xl border px-3 text-sm"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+        />
+      </div>
+      <div>
+        <label className="mb-1 block text-[10px]" style={{ color: 'var(--text-secondary)' }}>Model</label>
+        <input
+          type="text"
+          aria-label="Club model"
+          placeholder="Vokey SM9 60° T-Grind, GT3, Newport 2"
+          value={model}
+          onChange={(event) => onModel(event.target.value)}
+          className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+        />
+      </div>
+    </div>
+  );
+}
 
 export const DEFAULT_CUSTOM_BAG = [
   { id: '1', club_type: 'Driver', loft: 10.5, bounce_grind: 'Std', carry_yards: 265, total_yards: 284, shot_shape: 'Straight', grip_model: 'Golf Pride MCC Plus4', rounds_on_grip: 14 },
@@ -131,15 +188,46 @@ export default function StockBag({ clubs, setClubs }) {
   const { user } = useAuth();
   const { formatDistance, tabularNumsClass } = useUnits();
   const [activeBall, setActiveBall] = useState(() => loadGamerBall());
+  const [newCategory, setNewCategory] = useState('Wedge');
   const [newClubName, setNewClubName] = useState('');
+  const [newLoft, setNewLoft] = useState(50);
   const [newCarry, setNewCarry] = useState(122);
   const [newTotal, setNewTotal] = useState(125);
   const [newBounce, setNewBounce] = useState('08M');
+  const [newMake, setNewMake] = useState('');
+  const [newModel, setNewModel] = useState('');
   const [turfCondition, setTurfCondition] = useState('balanced');
+  const [liveClubs, setLiveClubs] = useState(() => normalizeBag(clubs));
 
   useEffect(() => {
-    localStorage.setItem('the-turn-bag', JSON.stringify(clubs));
+    setLiveClubs(normalizeBag(clubs));
   }, [clubs]);
+
+  useEffect(() => {
+    const next = JSON.stringify(normalizeBag(clubs));
+    try {
+      if (localStorage.getItem(BAG_STORAGE_KEY) === next && localStorage.getItem(BAG_KEY) === next) return;
+    } catch {
+      // Still try to mirror below.
+    }
+    mirrorBagLocal(clubs);
+  }, [clubs]);
+
+  useEffect(() => {
+    const sync = (event) => {
+      if (Array.isArray(event.detail)) setLiveClubs(normalizeBag(event.detail));
+    };
+    const onStorage = (event) => {
+      if (event.key !== BAG_STORAGE_KEY && event.key !== BAG_KEY) return;
+      setLiveClubs(readBag());
+    };
+    window.addEventListener(BAG_EVENT, sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(BAG_EVENT, sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const sync = (event) => {
@@ -164,11 +252,17 @@ export default function StockBag({ clubs, setClubs }) {
   }, [user?.id, setClubs]);
 
   const updateField = async (id, field, value) => {
-    const updated = clubs.map((c) => (c.id === id ? { ...c, [field]: value } : c));
+    const updated = liveClubs.map((c) => (c.id === id ? { ...c, [field]: value } : c));
+    setLiveClubs(updated);
     setClubs(updated);
 
     if (user?.id) {
-      await supabase.from('golf_clubs').update({ [field]: value }).eq('id', id).eq('user_id', user.id);
+      try {
+        const { error } = await supabase.from('golf_clubs').update({ [field]: value }).eq('id', id).eq('user_id', user.id);
+        if (error && (field === 'make' || field === 'model')) return;
+      } catch {
+        // The bag on this device already has the edit.
+      }
     }
   };
 
@@ -176,24 +270,30 @@ export default function StockBag({ clubs, setClubs }) {
     e.preventDefault();
     if (!newClubName.trim()) return;
 
+    const loftNumber = Number(newLoft);
     const newItem = {
       id: crypto.randomUUID(),
       club_type: newClubName.trim(),
-      loft: 50,
+      loft: Number.isFinite(loftNumber) ? loftNumber : 50,
       bounce_grind: newBounce.trim() || 'Std',
       carry_yards: Number(newCarry) || 120,
       total_yards: Number(newTotal) || Number(newCarry) + 3,
       shot_shape: 'Straight',
       grip_model: 'Golf Pride MCC',
       rounds_on_grip: 0,
+      make: newMake,
+      model: newModel,
     };
 
-    const next = [...clubs, newItem].sort((a, b) => b.carry_yards - a.carry_yards);
+    const next = [...liveClubs, newItem].sort((a, b) => b.carry_yards - a.carry_yards);
+    setLiveClubs(next);
     setClubs(next);
     setNewClubName('');
+    setNewMake('');
+    setNewModel('');
 
     if (user?.id) {
-      await supabase.from('golf_clubs').insert({
+      const row = {
         user_id: user.id,
         club_type: newItem.club_type,
         loft: newItem.loft,
@@ -204,19 +304,44 @@ export default function StockBag({ clubs, setClubs }) {
         grip_model: newItem.grip_model,
         rounds_on_grip: 0,
         sort_order: next.length,
-      });
+      };
+      try {
+        const inserted = await supabase.from('golf_clubs').insert({ ...row, make: newItem.make, model: newItem.model });
+        if (inserted?.error) await supabase.from('golf_clubs').insert(row);
+      } catch {
+        try {
+          await supabase.from('golf_clubs').insert(row);
+        } catch {
+          // The club stays in the local bag when the remote insert fails.
+        }
+      }
     }
   };
 
   const removeClub = async (id) => {
-    setClubs((prev) => prev.filter((c) => c.id !== id));
+    const next = liveClubs.filter((c) => c.id !== id);
+    setLiveClubs(next);
+    setClubs(next);
     if (user?.id) {
-      await supabase.from('golf_clubs').delete().eq('id', id).eq('user_id', user.id);
+      try {
+        await supabase.from('golf_clubs').delete().eq('id', id).eq('user_id', user.id);
+      } catch {
+        // The club is already gone from the bag on this device.
+      }
     }
   };
 
+  const chooseCategory = (category) => {
+    setNewCategory(category.id);
+    setNewClubName((current) => {
+      const presets = CLUB_CATEGORIES.map((item) => item.name);
+      if (!current.trim() || presets.includes(current.trim())) return category.name;
+      return current;
+    });
+  };
+
   // Yardage Gap & Overlap Diagnostic
-  const sortedClubs = [...clubs].sort((a, b) => (Number(b.carry_yards) || 0) - (Number(a.carry_yards) || 0));
+  const sortedClubs = [...liveClubs].sort((a, b) => (Number(b.carry_yards) || 0) - (Number(a.carry_yards) || 0));
   const gapAlerts = [];
   for (let i = 0; i < sortedClubs.length - 1; i++) {
     const upper = sortedClubs[i];
@@ -281,7 +406,7 @@ export default function StockBag({ clubs, setClubs }) {
       <div className="rounded-3xl p-4 border flex items-center justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
         <div>
           <span className="text-xs uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Personal Stock Bag • {clubs.length}/14 Clubs
+            Personal Stock Bag • {liveClubs.length}/14 Clubs
           </span>
           <h2 className="text-lg font-semibold mt-0.5 flex items-center gap-2">
             <Briefcase size={18} style={{ color: 'var(--accent-emerald)' }} /> Custom Carry & Rollout
@@ -403,7 +528,23 @@ export default function StockBag({ clubs, setClubs }) {
       {/* Add Custom Club Form */}
       <form onSubmit={addClub} className="rounded-3xl p-3.5 border space-y-2.5" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
         <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-          Add Club or Wedge to Bag
+          Add Club or Putter
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Club type">
+          {CLUB_CATEGORIES.map((category) => {
+            const selected = newCategory === category.id;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => chooseCategory(category)}
+                className={`min-h-[44px] rounded-full border px-3 text-xs font-semibold active:scale-[0.98] ${selected ? 'border-turn bg-turn text-[var(--on-accent)]' : ''}`}
+                style={selected ? undefined : { borderColor: 'var(--border-subtle)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                {category.label}
+              </button>
+            );
+          })}
         </div>
         <div className="grid grid-cols-12 gap-1.5">
           <input
@@ -411,7 +552,7 @@ export default function StockBag({ clubs, setClubs }) {
             placeholder="e.g., 50° Gap"
             value={newClubName}
             onChange={(e) => setNewClubName(e.target.value)}
-            className="col-span-4 rounded-xl px-2.5 py-2 text-xs border"
+            className="col-span-6 min-h-[44px] rounded-xl px-2.5 py-2 text-xs border"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
           />
           <input
@@ -419,15 +560,7 @@ export default function StockBag({ clubs, setClubs }) {
             placeholder="08M"
             value={newBounce}
             onChange={(e) => setNewBounce(e.target.value)}
-            className="col-span-2 rounded-xl px-2 py-2 text-xs font-mono border text-center"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-          <input
-            type="number"
-            placeholder="Carry"
-            value={newCarry}
-            onChange={(e) => setNewCarry(e.target.value)}
-            className="col-span-2 rounded-xl px-2 py-2 text-xs font-mono border text-center"
+            className="col-span-2 min-h-[44px] rounded-xl px-2 py-2 text-xs font-mono border text-center"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
           />
           <input
@@ -440,12 +573,37 @@ export default function StockBag({ clubs, setClubs }) {
           />
           <button
             type="submit"
-            className="col-span-2 rounded-xl text-xs font-semibold text-ink flex items-center justify-center"
+            className="col-span-2 min-h-[44px] rounded-xl text-xs font-semibold text-ink flex items-center justify-center"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             <Plus size={15} />
           </button>
         </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="mb-1 block text-[10px]" style={{ color: 'var(--text-secondary)' }}>Loft</label>
+            <input
+              type="number"
+              aria-label="Loft"
+              value={newLoft}
+              onChange={(event) => setNewLoft(event.target.value)}
+              className="min-h-[44px] w-full rounded-xl border px-3 text-sm font-mono"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px]" style={{ color: 'var(--text-secondary)' }}>Carry Yardage</label>
+            <input
+              type="number"
+              aria-label="Carry yardage"
+              value={newCarry}
+              onChange={(event) => setNewCarry(event.target.value)}
+              className="min-h-[44px] w-full rounded-xl border px-3 text-sm font-mono"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            />
+          </div>
+        </div>
+        <MakeModelFields make={newMake} model={newModel} onMake={setNewMake} onModel={setNewModel} />
       </form>
 
       {/* Club List */}
@@ -464,6 +622,9 @@ export default function StockBag({ clubs, setClubs }) {
                   <span className="ml-2 text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
                     ({club.bounce_grind})
                   </span>
+                  {clubMakeModel(club) ? (
+                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{clubMakeModel(club)}</div>
+                  ) : null}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -484,17 +645,37 @@ export default function StockBag({ clubs, setClubs }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs" data-numeric>
+              <div className="grid grid-cols-2 gap-2 text-xs" data-numeric>
                 <div>
-                  <label className="block text-[10px] mb-0.5" style={{ color: 'var(--text-secondary)' }}>Carry · <span className={tabularNumsClass}>{formatDistance(club.carry_yards)}</span></label>
+                  <label className="block text-[10px] mb-0.5" style={{ color: 'var(--text-secondary)' }}>Loft</label>
                   <input
                     type="number"
-                    value={club.carry_yards}
-                    onChange={(e) => updateField(club.id, 'carry_yards', Number(e.target.value))}
-                    className={`w-full font-mono font-bold rounded-lg px-2 py-1 border ${tabularNumsClass}`}
+                    aria-label={`${club.club_type} loft`}
+                    value={club.loft ?? ''}
+                    onChange={(e) => updateField(club.id, 'loft', e.target.value === '' ? '' : Number(e.target.value))}
+                    className={`min-h-[44px] w-full font-mono font-bold rounded-lg px-2 py-1 border ${tabularNumsClass}`}
                     style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                   />
                 </div>
+                <div>
+                  <label className="block text-[10px] mb-0.5" style={{ color: 'var(--text-secondary)' }}>Carry Yardage · <span className={tabularNumsClass}>{formatDistance(club.carry_yards)}</span></label>
+                  <input
+                    type="number"
+                    aria-label={`${club.club_type} carry yardage`}
+                    value={club.carry_yards}
+                    onChange={(e) => updateField(club.id, 'carry_yards', Number(e.target.value))}
+                    className={`min-h-[44px] w-full font-mono font-bold rounded-lg px-2 py-1 border ${tabularNumsClass}`}
+                    style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+              </div>
+              <MakeModelFields
+                make={club.make || ''}
+                model={club.model || ''}
+                onMake={(value) => updateField(club.id, 'make', value)}
+                onModel={(value) => updateField(club.id, 'model', value)}
+              />
+              <div className="grid grid-cols-2 gap-2 text-xs" data-numeric>
                 <div>
                   <label className="block text-[10px] mb-0.5" style={{ color: 'var(--text-secondary)' }}>Total · <span className={tabularNumsClass}>{formatDistance(club.total_yards)}</span></label>
                   <input

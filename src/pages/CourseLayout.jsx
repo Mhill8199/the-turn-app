@@ -49,6 +49,7 @@ import SatelliteHoleMap from '../components/SatelliteHoleMap';
 import ActiveRoundFocus from '../components/ActiveRoundFocus';
 import { persistPostRound } from '../components/PostRoundAnalyticsAndTrophies';
 import { readGamerBall } from '../utils/gamerBall';
+import { clubMakeModel } from '../utils/clubBag';
 import CoursesHub from './CoursesHub';
 import { useUnits } from '../utils/distanceUnits';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -2408,6 +2409,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
             <div className="font-bold text-sm tabular-nums">
               Pull {bestClub.club_type} ({formatDistance(bestClub.effectiveCarry)} carry / {formatDistance(bestClub.effectiveTotal)} total)
             </div>
+            {clubMakeModel(bestClub) ? (
+              <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{clubMakeModel(bestClub)}</div>
+            ) : null}
             <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
               {aimAdvice} - {activeHole.par === 3 ? `Green: ${activeHole.greenSlope}` : `Leaves ${formatDistance(bestClub.remainingToPin)} in`}
             </div>
@@ -2813,6 +2817,9 @@ export default function CourseLayout({ clubs = [], onOpenPaywall, onOpenWearable
                 style={activeClub.id !== club.id ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' } : {}}
               >
                 <div>{club.club_type}</div>
+                {club.id === bestClub?.id && clubMakeModel(club) ? (
+                  <div className="text-[10px] font-medium opacity-90">{clubMakeModel(club)}</div>
+                ) : null}
                 <div className="text-[10px] font-mono opacity-80 tabular-nums">Stock {formatDistance(club.carry_yards)} -&gt; {formatDistance(club.effectiveCarry)}</div>
               </button>
             ))}

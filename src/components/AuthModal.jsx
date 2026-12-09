@@ -1,6 +1,29 @@
 ﻿import { useState } from 'react';
 import { X, Mail, Lock, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { openExternalUrl } from '../utils/openExternalUrl';
+
+const TERMS_URL = 'https://solisnoir.com/terms';
+const PRIVACY_URL = 'https://solisnoir.com/privacy-policy';
+const SUPPORT_URL = 'https://solisnoir.com/support';
+
+function LegalLink({ href, children }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => {
+        event.preventDefault();
+        openExternalUrl(href);
+      }}
+      className="font-semibold underline"
+      style={{ color: 'var(--accent-emerald)' }}
+    >
+      {children}
+    </a>
+  );
+}
 
 export default function AuthModal({ onClose, required = false }) {
   const { signInWithEmail, signUpWithEmail } = useAuth();

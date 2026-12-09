@@ -15,6 +15,13 @@ import CourseAddressLine from '../components/CourseAddressLine';
 import { formatCourseAddress } from '../utils/courseGeometryService';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
 import { isNativePlatform } from '../utils/platform';
+import { openExternalUrl } from '../utils/openExternalUrl';
+
+const LEGAL_LINKS = [
+  { label: 'Help & Support', url: 'https://solisnoir.com/support' },
+  { label: 'Privacy Policy', url: 'https://solisnoir.com/privacy-policy' },
+  { label: 'Terms of Service', url: 'https://solisnoir.com/terms' },
+];
 
 const EM = '\u2014';
 

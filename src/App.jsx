@@ -17,7 +17,7 @@ import { readHomeCourse, writeHomeCourse } from './utils/homeCourse';
 import { hasProAccess } from './utils/entitlements';
 import { courseGeometryTarget } from './utils/courseGeometryService';
 import { DEFAULT_CUSTOM_BAG } from './pages/StockBag';
-import { BAG_EVENT, settleRoundBag } from './utils/clubBag';
+import { BAG_EVENT, BAG_KEY, BAG_STORAGE_KEY, readBag, settleRoundBag } from './utils/clubBag';
 import { readGamerBall } from './utils/gamerBall';
 import FoursomeHub from './pages/FoursomeHub';
 import AccountSettings from './pages/AccountSettings';
@@ -172,11 +172,13 @@ export default function App() {
   const [roundSummary, setRoundSummary] = useState(null);
   const [clubs, setClubs] = useState(() => {
     try {
-      const saved = localStorage.getItem('the-turn-bag');
-      return saved ? JSON.parse(saved) : DEFAULT_CUSTOM_BAG;
+      if (localStorage.getItem(BAG_STORAGE_KEY) != null || localStorage.getItem(BAG_KEY) != null) {
+        return readBag();
+      }
     } catch {
-      return DEFAULT_CUSTOM_BAG;
+      // Fall through to the stock bag.
     }
+    return DEFAULT_CUSTOM_BAG;
   });
   const [scorecardOpen, setScorecardOpen] = useState(false);
   const [studentPassOpen, setStudentPassOpen] = useState(false);
@@ -228,8 +230,16 @@ export default function App() {
     const onBag = (event) => {
       if (Array.isArray(event.detail)) setClubs(event.detail);
     };
+    const onStorage = (event) => {
+      if (event.key !== BAG_STORAGE_KEY && event.key !== BAG_KEY) return;
+      setClubs(readBag());
+    };
     window.addEventListener(BAG_EVENT, onBag);
-    return () => window.removeEventListener(BAG_EVENT, onBag);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(BAG_EVENT, onBag);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   useEffect(() => {

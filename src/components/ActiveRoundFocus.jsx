@@ -6,6 +6,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { hasProAccess } from '../utils/entitlements';
 import { persistPostRound } from './PostRoundAnalyticsAndTrophies';
+import { clubMakeModel } from '../utils/clubBag';
 
 function closestClub(clubs, playsLikeYards) {
   const list = Array.isArray(clubs) ? clubs : [];
@@ -106,6 +107,8 @@ export default function ActiveRoundFocus({
   const [stackTop, setStackTop] = useState(0);
   const [greenOpen, setGreenOpen] = useState(false);
   const [strategyOpen, setStrategyOpen] = useState(false);
+  const [manualClubKey, setManualClubKey] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const count = holeCount === 9 ? 9 : 18;
   const holes = Array.from({ length: count }, (_, index) => index + 1);
   const rawPin = finiteOrBlank(pinYards);
@@ -116,8 +119,15 @@ export default function ActiveRoundFocus({
   const { windMph, deltaYards, kind } = relativeWind(windSpeedMph, windDirDeg, holeBearingDeg);
   const playsLikeYards = primary == null ? null : Math.max(0, Math.round(primary + deltaYards));
   const matched = closestClub(clubs, playsLikeYards);
-  const clubName = matched?.club_type || matched?.name || fallbackClubName || '—';
-  const clubCarry = matched ? Number(matched.carry_yards) : Number(fallbackCarryYards);
+  const bagClubs = Array.isArray(clubs) ? clubs : [];
+  const clubKey = (club, index) => String(club?.id || `${club?.club_type || club?.name || 'club'}-${index}`);
+  const manualClub = manualClubKey
+    ? bagClubs.find((club, index) => clubKey(club, index) === manualClubKey) || null
+    : null;
+  const activePick = manualClub || matched;
+  const clubName = activePick?.club_type || activePick?.name || fallbackClubName || '—';
+  const clubCarry = activePick ? Number(activePick.carry_yards) : Number(fallbackCarryYards);
+  const suggestionLine = clubMakeModel(activePick);
   const ttsLocale = resolveTtsLocale(lang);
   const hcp = Number(handicap);
   const hcpLabel = Number.isFinite(hcp) && hcp > 0 ? ` • ${hcp} HCP` : '';
@@ -145,6 +155,8 @@ export default function ActiveRoundFocus({
   useEffect(() => {
     setGreenOpen(false);
     setStrategyOpen(false);
+    setPickerOpen(false);
+    setManualClubKey('');
     onViewChange?.('hole');
     onStrategyChange?.(false);
   }, [holeNumber]);
@@ -354,6 +366,9 @@ export default function ActiveRoundFocus({
         <div className="pointer-events-auto absolute left-2 top-28 z-50 w-48 rounded-2xl border border-[#D4AF37]/40 bg-[#0B0D0C]/90 p-3 backdrop-blur-md">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">Caddie</div>
           <div className="text-base font-bold">{clubName}</div>
+          {clubMakeModel(matched) ? (
+            <div className="text-[11px] text-white/70">{clubMakeModel(matched)}</div>
+          ) : null}
           <div className="tabular-nums text-sm text-[#10B981]">{playsLikeYards == null ? '' : formatUnitDistance(playsLikeYards)} plays like</div>
           {Number.isFinite(clubCarry) ? (
             <div className="text-[11px] text-white/60">

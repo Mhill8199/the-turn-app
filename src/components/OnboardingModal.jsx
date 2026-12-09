@@ -229,6 +229,7 @@ export default function OnboardingModal({ clubs, setClubs, onComplete, onClose }
     });
 
     setClubs(updated);
+    localStorage.setItem('the_turn_club_bag_v1', JSON.stringify(updated));
     localStorage.setItem('the-turn-bag', JSON.stringify(updated));
   };
 

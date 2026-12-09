@@ -243,6 +243,7 @@ export async function saveUserProfile(userId, partial) {
   }
   if (Array.isArray(partial?.club_distances)) {
     try {
+      localStorage.setItem('the_turn_club_bag_v1', JSON.stringify(partial.club_distances));
       localStorage.setItem('the-turn-bag', JSON.stringify(partial.club_distances));
     } catch {
       // The profile mirror still has the yardages.

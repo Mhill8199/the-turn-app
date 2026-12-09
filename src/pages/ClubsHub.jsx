@@ -4,7 +4,7 @@ import PrepWardrobe from './PrepWardrobe';
 import StockBag, { GamerGolfBallCard, GolfBallBadge } from './StockBag';
 import { GAMER_BALL_UPDATED_EVENT, loadGamerBall } from '../utils/gamerBall';
 import { useAuth } from '../context/AuthContext';
-import { BAG_EVENT, readPerformance, writeBag } from '../utils/clubBag';
+import { BAG_EVENT, BAG_KEY, BAG_STORAGE_KEY, clubMakeModel, normalizeBag, readBag, readPerformance, writeBag } from '../utils/clubBag';
 import { useUnits, YARDS_TO_METERS } from '../utils/distanceUnits';
 import { hasProAccess } from '../utils/entitlements';
 
@@ -86,16 +86,20 @@ function SgRow({ club, maxAbs }) {
   const label = value == null ? EM : `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
   const bias = biasYards(club);
   const biasWidth = bias == null ? 0 : Math.min(100, Math.abs(bias) * 4);
+  const identity = clubMakeModel(club);
   return (
     <div className="min-h-[44px] py-1">
       <div className="flex items-center gap-3">
-        <div className="w-14 shrink-0 text-sm font-bold">{shortName(club)}</div>
+        <div className="w-16 shrink-0">
+          <div className="text-sm font-bold">{shortName(club)}</div>
+          {identity ? <div className="text-[11px] leading-snug text-muted">{identity}</div> : null}
+        </div>
         <div className="h-2 flex-1 rounded-full bg-elevated">
           <div className="h-2 rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
         </div>
         <div className="num-display w-12 text-right text-sm" style={{ color }}>{label}</div>
       </div>
-      <div className="mt-1 flex items-center gap-3 pl-14">
+      <div className="mt-1 flex items-center gap-3 pl-16">
         <div className="h-1.5 flex-1 rounded-full bg-elevated">
           <div className="h-1.5 rounded-full" style={{ width: `${biasWidth}%`, backgroundColor: bias == null ? 'transparent' : bias > 0 ? '#FACC15' : '#EF4444' }} />
         </div>
@@ -120,10 +124,22 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
   const [performance, setPerformance] = useState(() => readPerformance());
   const [gamerBall, setGamerBall] = useState(() => loadGamerBall());
   useEffect(() => {
-    const sync = () => setPerformance(readPerformance());
+    const sync = (event) => {
+      setPerformance(readPerformance());
+      if (Array.isArray(event.detail)) setClubs?.(normalizeBag(event.detail));
+    };
+    const onStorage = (event) => {
+      if (event.key !== BAG_STORAGE_KEY && event.key !== BAG_KEY) return;
+      setPerformance(readPerformance());
+      setClubs?.(readBag());
+    };
     window.addEventListener(BAG_EVENT, sync);
-    return () => window.removeEventListener(BAG_EVENT, sync);
-  }, []);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(BAG_EVENT, sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [setClubs]);
   useEffect(() => {
     const sync = (event) => {
       setGamerBall(loadGamerBall(event?.detail) || loadGamerBall());
@@ -156,8 +172,9 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
     return meters ? number / YARDS_TO_METERS : number;
   };
   const commitBag = (next) => {
-    setClubs?.(next);
-    writeBag(next, { userId: user?.id, performance: readPerformance() });
+    const resolved = normalizeBag(typeof next === 'function' ? next(bag) : next);
+    setClubs?.(resolved);
+    writeBag(resolved, { userId: user?.id, performance: readPerformance() });
   };
   const saveCarry = (club, text) => {
     const yards = fromDisplay(text);
@@ -232,7 +249,10 @@ export default function ClubsHub({ clubs = [], setClubs, onOpenPaywall }) {
             return (
               <article key={rowId} className="rounded-3xl border border-line bg-card px-3 py-3">
                 <div className="flex min-h-[44px] items-center gap-3">
-                  <div className="w-12 text-sm font-bold">{shortName(club)}</div>
+                  <div className="min-w-12 max-w-[42%] shrink-0">
+                    <div className="text-sm font-bold">{shortName(club)}</div>
+                    {clubMakeModel(club) ? <div className="text-[11px] leading-snug text-muted">{clubMakeModel(club)}</div> : null}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-muted">Shots <span className="num-display text-muted">{shots == null ? EM : shots}</span></div>
                     <div className="mt-1 h-1.5 rounded-full bg-elevated">
