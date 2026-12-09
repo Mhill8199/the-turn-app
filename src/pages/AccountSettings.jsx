@@ -14,6 +14,7 @@ import { MultiCoursePill, courseCityState, isMultiCourseFacility } from '../comp
 import CourseAddressLine from '../components/CourseAddressLine';
 import { formatCourseAddress } from '../utils/courseGeometryService';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
+import { supabase } from '../lib/supabase';
 import { isNativePlatform } from '../utils/platform';
 import { openExternalUrl } from '../utils/openExternalUrl';
 
@@ -204,6 +205,7 @@ export default function AccountSettings({
   const [home, setHome] = useState(homeCourse ?? null);
   const [roundsPlayed, setRoundsPlayed] = useState(() => countLoggedRounds());
   const [restoreNote, setRestoreNote] = useState('');
+  const [billingNote, setBillingNote] = useState('');
 
   useEffect(() => {
     setDisplayName(profileName);
@@ -282,6 +284,44 @@ export default function AccountSettings({
   const turnIndex = localTurnGpsIndex();
   const turnIndexText = turnIndex == null ? EM : Number(turnIndex).toFixed(1);
   const nativeApp = isNativePlatform();
+
+  const startCheckout = async (plan) => {
+    if (nativeApp) return;
+    setBillingNote('');
+    try {
+      const { data, error } = await supabase.functions.invoke('create-checkout', {
+        body: {
+          plan,
+          userId: safeUser?.id,
+          email: safeUser?.email,
+          returnUrl: window.location.origin,
+        },
+      });
+      if (error) throw new Error(error.message || 'Unable to start checkout');
+      if (!data?.url || !openExternalUrl(data.url)) {
+        setBillingNote('Checkout stays on your Solis Noir web account.');
+        return;
+      }
+    } catch (err) {
+      setBillingNote(err?.message || 'Checkout could not start.');
+    }
+  };
+
+  const openBillingPortal = async () => {
+    if (nativeApp) return;
+    setBillingNote('');
+    try {
+      const { data, error } = await supabase.functions.invoke('create-billing-portal', {
+        body: { returnUrl: window.location.origin },
+      });
+      if (error || !data?.url || !openExternalUrl(data.url)) {
+        setBillingNote('Billing portal stays on your Solis Noir web account.');
+        return;
+      }
+    } catch {
+      setBillingNote('Billing portal stays on your Solis Noir web account.');
+    }
+  };
 
   const restorePurchases = async () => {
     setRestoreNote('');
@@ -481,6 +521,40 @@ export default function AccountSettings({
         <SettingsCardBoundary label="Language">
           <LanguageSelector />
         </SettingsCardBoundary>
+      </section>
+
+      <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
+        <h2 className="text-sm font-semibold text-turn">Membership</h2>
+        {nativeApp ? (
+          <span className="inline-flex min-h-[28px] items-center rounded-full border border-line bg-canvas px-3 text-[11px] font-semibold text-ink">
+            Managed via your Solis Noir web account
+          </span>
+        ) : (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => startCheckout('solo')}
+              className="min-h-[44px] w-full rounded-full border border-turn px-4 text-sm font-semibold text-turn"
+            >
+              Upgrade — Tour Pro checkout
+            </button>
+            <button
+              type="button"
+              onClick={() => startCheckout('foursome')}
+              className="min-h-[44px] w-full rounded-full border border-turn px-4 text-sm font-semibold text-turn"
+            >
+              Upgrade — Foursome checkout
+            </button>
+            <button
+              type="button"
+              onClick={openBillingPortal}
+              className="min-h-[44px] w-full rounded-full border border-line bg-canvas px-4 text-sm font-semibold text-ink"
+            >
+              Billing portal
+            </button>
+          </div>
+        )}
+        {billingNote ? <p className="text-sm text-muted">{billingNote}</p> : null}
       </section>
 
       <section className="space-y-3 rounded-3xl border border-line bg-card p-4">

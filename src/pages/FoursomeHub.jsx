@@ -57,6 +57,8 @@ function rowUserIds(row) {
   add(row?.author_id);
   add(row?.profile_id);
   (row?.members || []).forEach((member) => add(member?.user_id));
+  const messages = Array.isArray(row?.messages) ? row.messages : (Array.isArray(row?.chat) ? row.chat : []);
+  messages.forEach((message) => add(message?.user_id || message?.author_id || message?.profile_id));
   return ids;
 }
 
@@ -83,28 +85,36 @@ function saveReportLocally(entry) {
   }
 }
 
+const REPORT_REASONS = ['Spam', 'Harassment', 'Inappropriate Content', 'Other'];
+
 function UgcMenu({ row, onBlock }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState('');
   const targetId = contentUserId(row);
+  const contentType = row?.content_type || 'feed';
 
-  const report = async () => {
+  const report = async (reason) => {
     const entry = {
-      message: `Report objectionable foursome content (${row?.id || 'post'}) from user ${targetId || 'unknown'}.`,
-      activeTab: 'social',
-      holeNumber: null,
-      deviceInfo: {
-        userAgent: navigator.userAgent,
-        language: navigator.language,
-        viewport: `${window.innerWidth}x${window.innerHeight}`,
-      },
-      createdAt: new Date().toISOString(),
+      reporter_id: null,
+      target_user_id: targetId || null,
+      content_id: row?.id ? String(row.id) : null,
+      content_type: contentType,
+      reason,
+      created_at: new Date().toISOString(),
     };
     let savedRemote = false;
     try {
       const { data } = await supabase.auth.getSession();
-      if (data?.session?.user?.id) entry.userId = data.session.user.id;
-      const { error } = await supabase.from('beta_feedback').insert(entry);
+      const reporterId = data?.session?.user?.id || null;
+      entry.reporter_id = reporterId;
+      if (!reporterId) throw new Error('signed out');
+      const { error } = await supabase.from('ugc_reports').insert({
+        reporter_id: reporterId,
+        target_user_id: entry.target_user_id,
+        content_id: entry.content_id,
+        content_type: entry.content_type,
+        reason,
+      });
       savedRemote = !error;
     } catch {
       savedRemote = false;
@@ -122,9 +132,9 @@ function UgcMenu({ row, onBlock }) {
     }
     try {
       onBlock?.(targetId);
-      setStatus('User blocked.');
+      setStatus('Golfer blocked.');
     } catch {
-      setStatus('Could not block this user.');
+      setStatus('Could not block this golfer.');
     }
     setOpen(false);
   };
@@ -133,7 +143,7 @@ function UgcMenu({ row, onBlock }) {
     <div className="relative shrink-0">
       <button
         type="button"
-        aria-label="Report or block"
+        aria-label="Report or block golfer"
         aria-expanded={open}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -149,15 +159,64 @@ function UgcMenu({ row, onBlock }) {
           className="absolute right-0 z-30 mt-1 w-56 rounded-2xl border border-line bg-card p-1 text-left shadow-lg"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <button type="button" onClick={report} className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink">
-            Report objectionable content
-          </button>
+          <p className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Report</p>
+          {REPORT_REASONS.map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              onClick={() => report(reason)}
+              className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink"
+            >
+              {reason}
+            </button>
+          ))}
           <button type="button" onClick={block} className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink">
-            Block User
+            Block Golfer
           </button>
         </div>
       ) : null}
       {status ? <p className="absolute right-0 top-11 z-30 w-44 text-right text-[10px] text-muted">{status}</p> : null}
+    </div>
+  );
+}
+
+function messageAuthor(message) {
+  return String(message?.user_id || message?.author_id || message?.profile_id || '').trim();
+}
+
+function UgcSubjects({ row, onBlock, blocked }) {
+  const members = (Array.isArray(row?.members) ? row.members : []).filter((member) => !blocked?.has(String(member?.user_id || '').trim()));
+  const messages = (Array.isArray(row?.messages) ? row.messages : (Array.isArray(row?.chat) ? row.chat : []))
+    .filter((message) => !blocked?.has(messageAuthor(message)));
+  if (!members.length && !messages.length) return null;
+  return (
+    <div className="mt-3 space-y-1">
+      {members.map((member, index) => (
+        <div key={member.id || member.user_id || `member-${index}`} className="flex items-center justify-between gap-2">
+          <p className="text-sm">{member.display_name || 'Golfer'}</p>
+          <UgcMenu
+            row={{
+              id: member.id || member.user_id,
+              user_id: member.user_id,
+              content_type: 'member',
+            }}
+            onBlock={onBlock}
+          />
+        </div>
+      ))}
+      {messages.map((message, index) => (
+        <div key={message.id || `chat-${index}`} className="flex items-start justify-between gap-2">
+          <p className="text-sm text-muted">{message.body || message.text || message.message || 'Message'}</p>
+          <UgcMenu
+            row={{
+              id: message.id,
+              user_id: messageAuthor(message),
+              content_type: 'chat',
+            }}
+            onBlock={onBlock}
+          />
+        </div>
+      ))}
     </div>
   );
 }
@@ -658,7 +717,9 @@ export default function FoursomeHub({ onLaunchRound }) {
           onJoin={joinLobby}
           onPass={(card) => setPassed((current) => new Set(current).add(String(card.id)))}
           onLaunch={launch}
-          renderMenu={(card) => <UgcMenu row={card} onBlock={blockUser} />}
+          renderMenu={(card) => (
+            <UgcMenu row={{ ...card, content_type: card?.content_type || 'feed' }} onBlock={blockUser} />
+          )}
         />
       ) : null}
       {panel === 'lobbies' ? (
@@ -719,9 +780,10 @@ export default function FoursomeHub({ onLaunchRound }) {
             <article key={row.id} className="rounded-3xl border border-line bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <h2 className="font-semibold">{row.courseName}</h2>
-                <UgcMenu row={row} onBlock={blockUser} />
+                <UgcMenu row={{ ...row, content_type: 'feed' }} onBlock={blockUser} />
               </div>
               <CourseAddressLine course={{ ...row, name: row.courseName }} className="mt-1" />
+              <UgcSubjects row={row} onBlock={blockUser} blocked={blocked} />
               <p className="text-sm tabular-nums text-muted">{divisionLabel(row.division)} · {row.seat_code}</p>
               <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Launch into Round</button>
             </article>
@@ -786,8 +848,9 @@ function ActivityList({ userHandicap, matchHandicap, division, blocked, onBlock 
         <article key={row.id} className="rounded-3xl border border-line bg-card p-4 text-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="font-semibold">{row.courseName}</p>
-            <UgcMenu row={row} onBlock={onBlock} />
+            <UgcMenu row={{ ...row, content_type: row.content_type || 'feed' }} onBlock={onBlock} />
           </div>
+          <UgcSubjects row={row} onBlock={onBlock} blocked={blocked} />
           <p className="tabular-nums text-muted">{divisionLabel(row.division)}</p>
         </article>
       ))}

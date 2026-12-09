@@ -5,6 +5,40 @@ import { divisionLabel, formatIndex } from '../utils/matchmaking';
 
 const JOIN_AT = 100;
 
+function messageAuthor(message) {
+  return String(message?.user_id || message?.author_id || message?.profile_id || '').trim();
+}
+
+function PeopleAndChat({ card, renderMenu }) {
+  const members = Array.isArray(card?.members) ? card.members : [];
+  const messages = Array.isArray(card?.messages) ? card.messages : (Array.isArray(card?.chat) ? card.chat : []);
+  if (!members.length && !messages.length) return null;
+  return (
+    <div className="mt-3 space-y-1">
+      {members.map((member, index) => (
+        <div key={member.id || member.user_id || `member-${index}`} className="flex items-center justify-between gap-2">
+          <p className="text-sm">{member.display_name || 'Golfer'}</p>
+          {typeof renderMenu === 'function' ? renderMenu({
+            id: member.id || member.user_id,
+            user_id: member.user_id,
+            content_type: 'member',
+          }) : null}
+        </div>
+      ))}
+      {messages.map((message, index) => (
+        <div key={message.id || `chat-${index}`} className="flex items-start justify-between gap-2">
+          <p className="text-sm text-white/80">{message.body || message.text || message.message || 'Message'}</p>
+          {typeof renderMenu === 'function' ? renderMenu({
+            id: message.id,
+            user_id: messageAuthor(message),
+            content_type: 'chat',
+          }) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function stampStyle(amount, side) {
   const progress = Math.max(0, Math.min(1, amount));
   return {
@@ -58,6 +92,7 @@ export default function FoursomeSwipeDeck({
         </div>
         <p className="mt-1 text-sm text-white/70">{joined.courseName || 'Foursome'} is on your card.</p>
         <CourseAddressLine course={{ ...joined, name: joined.courseName }} tone="dark" className="mt-2" />
+        <PeopleAndChat card={joined} renderMenu={renderMenu} />
         <button
           type="button"
           onClick={() => onLaunch?.(joined)}
@@ -128,6 +163,7 @@ export default function FoursomeSwipeDeck({
         {openSpots} of {card.spotsTotal || 4} Spots Open
       </p>
       <p className="mt-2 text-sm">Host {card.hostName || 'Host pending'}</p>
+      <PeopleAndChat card={card} renderMenu={renderMenu} />
       <p className="text-sm tabular-nums text-white/70">
         Handicap {formatIndex(card.handicap) || '—'}
       </p>
