@@ -561,14 +561,22 @@ export default function AccountSettings({
       <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
         <h2 className="text-sm font-semibold text-turn">Account & Data</h2>
         <SettingsCardBoundary label="Student pass">
-          <button
-            type="button"
-            onClick={() => onOpenStudentPass?.()}
-            aria-pressed={proAccess}
-            className="min-h-[44px] w-full rounded-full border border-line bg-canvas px-4 text-sm font-semibold text-ink"
-          >
-            {studentActive ? 'Student Pass Active' : 'Student Pass'}
-          </button>
+          {nativeApp ? (
+            <p className="text-sm text-muted">
+              {studentActive
+                ? 'Student Pass Active'
+                : 'Junior and student status is linked to your Solis Noir account.'}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenStudentPass?.()}
+              aria-pressed={proAccess}
+              className="min-h-[44px] w-full rounded-full border border-line bg-canvas px-4 text-sm font-semibold text-ink"
+            >
+              {studentActive ? 'Student Pass Active' : 'Student Pass'}
+            </button>
+          )}
         </SettingsCardBoundary>
         <button
           type="button"

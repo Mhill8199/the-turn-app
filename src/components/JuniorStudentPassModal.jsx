@@ -108,9 +108,11 @@ export default function JuniorStudentPassModal({
               <GraduationCap size={14} /> Junior & Student
             </span>
             <span className="block font-bold mt-1">Verified Tour Pro passes</span>
-            <span className="block text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              $49.99 junior • $69.99 student, billed yearly
-            </span>
+            {!isNativePlatform() && (
+              <span className="block text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                $49.99 junior • $69.99 student, billed yearly
+              </span>
+            )}
           </span>
           <span className="text-xs font-semibold px-3 py-2 rounded-xl text-white shrink-0" style={{ backgroundColor: 'var(--accent-emerald)' }}>
             View
@@ -130,8 +132,11 @@ export default function JuniorStudentPassModal({
               </button>
             </div>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Same Tour Pro bag, course, and wearable tools. These seats are priced for juniors and students and stay on a yearly plan.
+              {isNativePlatform()
+                ? 'Junior and student status is linked to your Solis Noir account.'
+                : 'Same Tour Pro bag, course, and wearable tools. These seats are priced for juniors and students and stay on a yearly plan.'}
             </p>
+            {!isNativePlatform() && (
             <div className="space-y-2">
               {PASSES.map((pass) => {
                 const active = selected === pass.id;
@@ -152,10 +157,12 @@ export default function JuniorStudentPassModal({
                         <div className="font-bold text-sm">{pass.title}</div>
                         <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{pass.detail}</div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-mono font-bold tabular-nums">{pass.price}</div>
-                        <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>per year</div>
-                      </div>
+                      {!isNativePlatform() && (
+                        <div className="text-right shrink-0">
+                          <div className="font-mono font-bold tabular-nums">{pass.price}</div>
+                          <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>per year</div>
+                        </div>
+                      )}
                     </div>
                     <div className="text-[11px] mt-2" style={{ color: 'var(--text-secondary)' }}>
                       {isNativePlatform() && pass.id === 'junior'
@@ -166,7 +173,8 @@ export default function JuniorStudentPassModal({
                 );
               })}
             </div>
-            {selected === 'student' && (
+            )}
+            {!isNativePlatform() && selected === 'student' && (
               <label className="block space-y-1.5">
                 <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>School email</span>
                 <input
@@ -185,6 +193,7 @@ export default function JuniorStudentPassModal({
                 {emailError && <span className="block text-[11px] text-amber-500">{emailError}</span>}
               </label>
             )}
+            {!isNativePlatform() && (
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Graduation Year</span>
               <select
@@ -198,17 +207,22 @@ export default function JuniorStudentPassModal({
                 ))}
               </select>
             </label>
+            )}
+            {!isNativePlatform() && (
             <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               4-year maximum eligibility (4 annual renewals) from initial verification; transitions to standard Adult Tour Pro ($119.99/yr) after Year 4.
             </p>
-            <button
-              type="button"
-              onClick={claim}
-              className="w-full py-3 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-1.5"
-              style={{ backgroundColor: 'var(--accent-emerald)' }}
-            >
-              <Check size={16} /> Continue with {PASSES.find((p) => p.id === selected)?.title}
-            </button>
+            )}
+            {!isNativePlatform() && (
+              <button
+                type="button"
+                onClick={claim}
+                className="w-full py-3 rounded-xl font-semibold text-sm text-white flex items-center justify-center gap-1.5"
+                style={{ backgroundColor: 'var(--accent-emerald)' }}
+              >
+                <Check size={16} /> Continue with {PASSES.find((p) => p.id === selected)?.title}
+              </button>
+            )}
           </div>
         </div>
       )}

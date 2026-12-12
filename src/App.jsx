@@ -502,7 +502,7 @@ const handleStartCheckout = async () => {
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col bg-canvas pb-[env(safe-area-inset-bottom)] text-ink">
       {!isRoundActive && activeTab !== 'play' ? (
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur-xl">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-canvas/90 px-4 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2 backdrop-blur-xl">
           <span className="text-sm font-bold tracking-tight text-ink">THE TURN</span>
           <div className="flex items-center gap-1.5">
             <button
@@ -637,7 +637,7 @@ const handleStartCheckout = async () => {
             onToggleDaylight={toggleTheme}
             onUpdateProfile={saveProfile || (async () => {})}
             onSaveProfile={saveProfile || (async () => {})}
-            onOpenStudentPass={() => setStudentPassOpen(true)}
+            onOpenStudentPass={() => { if (!isNativePlatform()) setStudentPassOpen(true); }}
             studentPass={studentPass}
           >
             <AccountSettings
@@ -654,7 +654,7 @@ const handleStartCheckout = async () => {
               onToggleDaylight={toggleTheme}
               onUpdateProfile={saveProfile || (async () => {})}
               onSaveProfile={saveProfile || (async () => {})}
-              onOpenStudentPass={() => setStudentPassOpen(true)}
+              onOpenStudentPass={() => { if (!isNativePlatform()) setStudentPassOpen(true); }}
               studentPass={studentPass}
             />
           </AccountSettingsBoundary>
@@ -749,14 +749,16 @@ const handleStartCheckout = async () => {
           </div>
         </div>
       )}
-      {studentPassOpen && (
+      {studentPassOpen && !isNativePlatform() && (
         <JuniorStudentPassModal
           onClose={() => setStudentPassOpen(false)}
           onUnlockStudentPro={(passData) => {
             setStudentPass({ verified: true, ...passData });
-            setUpgradeBanner(
-              `Junior/Student Tour Pro ($49.99/yr) unlocked! Share voucher ${passData.adultVoucherCode} for $10 off an Adult pass.`
-            );
+            if (!isNativePlatform()) {
+              setUpgradeBanner(
+                `Junior/Student Tour Pro ($49.99/yr) unlocked! Share voucher ${passData.adultVoucherCode} for $10 off an Adult pass.`
+              );
+            }
           }}
         />
       )}
