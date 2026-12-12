@@ -527,9 +527,9 @@ export default function AccountSettings({
       <section className="space-y-3 rounded-3xl border border-line bg-card p-4">
         <h2 className="text-sm font-semibold text-turn">Membership</h2>
         {nativeApp ? (
-          <span className="inline-flex min-h-[28px] items-center rounded-full border border-line bg-canvas px-3 text-[11px] font-semibold text-ink">
-            Managed via your Solis Noir web account
-          </span>
+          <p className="text-sm text-muted">
+            Tour Pro status is linked to your Solis Noir account.
+          </p>
         ) : (
           <div className="space-y-2">
             <button

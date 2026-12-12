@@ -26,10 +26,45 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # This workflow produces a store-style Release bundle. false keeps Tour Pro closed
+          # unless the account already has it. Local beta builds leave the variable unset.
+          VITE_BETA_UNLOCK_ALL: 'false'
         run: npm run build
 
       - name: Sync Capacitor iOS
         run: npx cap sync ios
+
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          best_app=""
+          best_ver=""
+          for app in /Applications/Xcode_26*.app /Applications/Xcode*.app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)"
+            case "$ver" in
+              26*) ;;
+              *) continue ;;
+            esac
+            if [ -z "$best_ver" ]; then
+              best_app="$app"
+              best_ver="$ver"
+              continue
+            fi
+            newer="$(printf '%s\n%s\n' "$best_ver" "$ver" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+            if [ "$newer" = "$ver" ] && [ "$ver" != "$best_ver" ]; then
+              best_app="$app"
+              best_ver="$ver"
+            fi
+          done
+          if [ -z "$best_app" ]; then
+            echo "No Xcode 26 installation found. Install Xcode 26 on this macos-15 runner (for example /Applications/Xcode_26.app) and rerun the build."
+            exit 1
+          fi
+          echo "Using Xcode ${best_ver} at ${best_app}"
+          sudo xcode-select -s "${best_app}/Contents/Developer"
+          xcodebuild -version
 
       - name: Build iOS App (Unsigned Verification)
         run: |

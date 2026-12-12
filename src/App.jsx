@@ -840,7 +840,7 @@ const handleStartCheckout = async () => {
 
             {isNativePlatform() ? (
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Stripe checkout stays on the website. In the app, open Account Settings and use Restore Purchases / Founding Member Status.
+                Tour Pro status is linked to your Solis Noir account.
               </p>
             ) : (
             <>

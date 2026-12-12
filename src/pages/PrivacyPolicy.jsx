@@ -1,10 +1,12 @@
 import React from 'react';
 import { handleExternalLinkClick } from '../utils/openExternalUrl';
+import { isNativePlatform } from '../utils/platform';
 
 const sectionTitle = { color: 'var(--text-primary)' };
 const DELETE_ACCOUNT_URL = 'https://solisnoir.com/delete-account';
 
 export default function PrivacyPolicy() {
+  const nativeApp = isNativePlatform();
   return (
     <div className="min-h-screen overflow-x-hidden bg-canvas text-ink">
       <div className="mx-auto w-full max-w-xl space-y-5 px-4 py-8 sm:px-6 sm:py-10">
@@ -46,7 +48,11 @@ export default function PrivacyPolicy() {
             <ul className="list-disc space-y-1 pl-5">
               <li>Supabase, for accounts and app data you save.</li>
               <li>Mapbox, for course maps.</li>
-              <li>Stripe, for membership checkout on the website.</li>
+              {nativeApp ? (
+                <li>Your Solis Noir account, for Tour Pro membership status.</li>
+              ) : (
+                <li>Stripe, for membership checkout on the website.</li>
+              )}
               <li>Sentry, for crash diagnostics.</li>
             </ul>
             <p>Solis Noir LLC never sells your data and does not use it for cross-app ad tracking.</p>
@@ -70,8 +76,9 @@ export default function PrivacyPolicy() {
               completed within 7 business days. On-device vault and cache data stay on the device until you wipe
               them or delete the account on that device. Crash diagnostics are kept only long enough to diagnose
               crashes. They are deleted or disassociated immediately when you delete the account in the app, or
-              within 7 business days of a web deletion request. An active Solis Noir or Stripe web subscription
-              must be canceled separately at solisnoir.com. Deleting the account does not cancel that subscription.
+              within 7 business days of a web deletion request. {nativeApp
+                ? 'Tour Pro status is linked to your Solis Noir account. Deleting the account does not cancel that membership.'
+                : 'An active Solis Noir or Stripe web subscription must be canceled separately at solisnoir.com. Deleting the account does not cancel that subscription.'}
             </p>
           </section>
 

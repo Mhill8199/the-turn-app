@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, GraduationCap, X } from 'lucide-react';
+import { isNativePlatform } from '../utils/platform';
 
 const PASSES = [
   {
@@ -156,7 +157,11 @@ export default function JuniorStudentPassModal({
                         <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>per year</div>
                       </div>
                     </div>
-                    <div className="text-[11px] mt-2" style={{ color: 'var(--text-secondary)' }}>{pass.note}</div>
+                    <div className="text-[11px] mt-2" style={{ color: 'var(--text-secondary)' }}>
+                      {isNativePlatform() && pass.id === 'junior'
+                        ? 'A parent or guardian confirms age for this account.'
+                        : pass.note}
+                    </div>
                   </button>
                 );
               })}

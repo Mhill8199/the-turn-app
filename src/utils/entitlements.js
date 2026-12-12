@@ -10,7 +10,7 @@ function storedStudentPassActive() {
   }
 }
 
-/** Single Tour Pro gate. Beta builds stay open until VITE_BETA_UNLOCK_ALL is the string "false". */
+/** Single Tour Pro gate. Beta stays open unless VITE_BETA_UNLOCK_ALL is the string "false". Store builds set that flag; this does not invent a purchase. */
 export function hasProAccess(profile) {
   if (import.meta.env.VITE_BETA_UNLOCK_ALL !== 'false') return true;
   if (profile?.is_beta_tester === true) return true;

@@ -22,7 +22,6 @@ import {
 
 const STORAGE_KEY = 'the-turn-round-lobbies';
 const BLOCKS_KEY = 'the-turn-blocked-users';
-const REPORTS_KEY = 'the-turn-ugc-reports';
 const MILES = 1609.344;
 
 function readBlockedIds() {
@@ -70,57 +69,36 @@ function rowIsBlocked(row, blocked) {
   return false;
 }
 
-function saveReportLocally(entry) {
-  let existing = [];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]');
-    if (Array.isArray(parsed)) existing = parsed;
-  } catch {
-    existing = [];
-  }
-  try {
-    localStorage.setItem(REPORTS_KEY, JSON.stringify([...existing, entry].slice(-50)));
-  } catch {
-    /* keep the hub open if storage is unavailable */
-  }
-}
-
 const REPORT_REASONS = ['Spam', 'Harassment', 'Inappropriate Content', 'Other'];
 
-function UgcMenu({ row, onBlock }) {
+function UgcMenu({ row, onBlock, onUnblock, blocked }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState('');
   const targetId = contentUserId(row);
   const contentType = row?.content_type || 'feed';
+  const alreadyBlocked = Boolean(targetId) && blocked?.has(targetId);
 
   const report = async (reason) => {
-    const entry = {
-      reporter_id: null,
-      target_user_id: targetId || null,
-      content_id: row?.id ? String(row.id) : null,
-      content_type: contentType,
-      reason,
-      created_at: new Date().toISOString(),
-    };
-    let savedRemote = false;
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new Error(sessionError.message || 'Could not reach your account.');
       const reporterId = data?.session?.user?.id || null;
-      entry.reporter_id = reporterId;
-      if (!reporterId) throw new Error('signed out');
+      if (!reporterId) throw new Error('Sign in to send this report.');
       const { error } = await supabase.from('ugc_reports').insert({
         reporter_id: reporterId,
-        target_user_id: entry.target_user_id,
-        content_id: entry.content_id,
-        content_type: entry.content_type,
+        target_user_id: targetId || null,
+        content_id: row?.id ? String(row.id) : null,
+        content_type: contentType,
         reason,
       });
-      savedRemote = !error;
-    } catch {
-      savedRemote = false;
+      if (error) throw new Error(error.message || 'The report could not be saved.');
+      setStatus('Report sent.');
+    } catch (err) {
+      const detail = String(err?.message || '').trim();
+      setStatus(detail
+        ? `Report could not be sent. ${detail}`
+        : 'Report could not be sent. Check your connection and try again.');
     }
-    if (!savedRemote) saveReportLocally(entry);
-    setStatus(savedRemote ? 'Report sent.' : 'Report saved on this device.');
     setOpen(false);
   };
 
@@ -131,10 +109,11 @@ function UgcMenu({ row, onBlock }) {
       return;
     }
     try {
-      onBlock?.(targetId);
-      setStatus('Golfer blocked.');
+      if (alreadyBlocked) onUnblock?.(targetId);
+      else onBlock?.(targetId);
+      setStatus(alreadyBlocked ? 'Golfer unblocked.' : 'Golfer blocked.');
     } catch {
-      setStatus('Could not block this golfer.');
+      setStatus(alreadyBlocked ? 'Could not unblock this golfer.' : 'Could not block this golfer.');
     }
     setOpen(false);
   };
@@ -171,11 +150,11 @@ function UgcMenu({ row, onBlock }) {
             </button>
           ))}
           <button type="button" onClick={block} className="min-h-[44px] w-full rounded-xl px-3 text-left text-xs font-semibold text-ink">
-            Block Golfer
+            {alreadyBlocked ? 'Unblock Golfer' : 'Block Golfer'}
           </button>
         </div>
       ) : null}
-      {status ? <p className="absolute right-0 top-11 z-30 w-44 text-right text-[10px] text-muted">{status}</p> : null}
+      {status ? <p className="absolute right-0 top-11 z-30 w-56 text-right text-[10px] leading-snug text-muted">{status}</p> : null}
     </div>
   );
 }
@@ -184,7 +163,7 @@ function messageAuthor(message) {
   return String(message?.user_id || message?.author_id || message?.profile_id || '').trim();
 }
 
-function UgcSubjects({ row, onBlock, blocked }) {
+function UgcSubjects({ row, onBlock, onUnblock, blocked }) {
   const members = (Array.isArray(row?.members) ? row.members : []).filter((member) => !blocked?.has(String(member?.user_id || '').trim()));
   const messages = (Array.isArray(row?.messages) ? row.messages : (Array.isArray(row?.chat) ? row.chat : []))
     .filter((message) => !blocked?.has(messageAuthor(message)));
@@ -201,6 +180,8 @@ function UgcSubjects({ row, onBlock, blocked }) {
               content_type: 'member',
             }}
             onBlock={onBlock}
+            onUnblock={onUnblock}
+            blocked={blocked}
           />
         </div>
       ))}
@@ -214,6 +195,8 @@ function UgcSubjects({ row, onBlock, blocked }) {
               content_type: 'chat',
             }}
             onBlock={onBlock}
+            onUnblock={onUnblock}
+            blocked={blocked}
           />
         </div>
       ))}
@@ -371,6 +354,36 @@ export default function FoursomeHub({ onLaunchRound }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  useEffect(() => {
+    const blockerId = user?.id;
+    if (!blockerId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('user_blocks')
+          .select('blocked_user_id')
+          .eq('blocker_id', blockerId);
+        if (error) throw error;
+        if (cancelled) return;
+        setBlocked((current) => {
+          const next = new Set(current);
+          (data || []).forEach((row) => {
+            const id = String(row?.blocked_user_id || '').trim();
+            if (id) next.add(id);
+          });
+          writeBlockedIds(next);
+          return next;
+        });
+      } catch {
+        /* keep the list already stored on this device */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
   const rows = useMemo(
     () => (store.lobbies || []).map((lobby) => toRow(lobby, store.members, origin)).filter((row) => row.spotsFilled < row.spotsTotal),
     [store, origin]
@@ -390,17 +403,50 @@ export default function FoursomeHub({ onLaunchRound }) {
     && !rowIsBlocked(row, blocked)
   )), [store, origin, user?.id, blocked]);
 
-  const blockUser = (userId) => {
-    const id = String(userId || '').trim();
-    if (!id) return;
+  const rememberBlock = (id, present) => {
     setBlocked((current) => {
       const next = new Set(current);
-      next.add(id);
+      if (present) next.add(id);
+      else next.delete(id);
       writeBlockedIds(next);
       return next;
     });
+  };
+
+  const blockUser = (userId) => {
+    const id = String(userId || '').trim();
+    if (!id) return;
+    rememberBlock(id, true);
     setJoined((current) => (current && rowIsBlocked(current, new Set([id])) ? null : current));
     setNotice('User blocked.');
+    const blockerId = user?.id;
+    if (!blockerId) return;
+    supabase.from('user_blocks').insert({
+      blocker_id: blockerId,
+      blocked_user_id: id,
+    }).then(({ error }) => {
+      if (!error || error.code === '23505') return;
+      /* The golfer stays hidden on this device when the remote write fails. */
+    }).catch(() => {
+      /* The golfer stays hidden on this device when the request fails. */
+    });
+  };
+
+  const unblockUser = (userId) => {
+    const id = String(userId || '').trim();
+    if (!id) return;
+    rememberBlock(id, false);
+    setNotice('User unblocked.');
+    const blockerId = user?.id;
+    if (!blockerId) return;
+    supabase.from('user_blocks').delete().eq('blocker_id', blockerId).eq('blocked_user_id', id).then(({ error }) => {
+      if (!error) return;
+      rememberBlock(id, true);
+      setNotice('Could not unblock this golfer.');
+    }).catch(() => {
+      rememberBlock(id, true);
+      setNotice('Could not unblock this golfer.');
+    });
   };
 
   const chooseDivision = async (next) => {
@@ -718,7 +764,7 @@ export default function FoursomeHub({ onLaunchRound }) {
           onPass={(card) => setPassed((current) => new Set(current).add(String(card.id)))}
           onLaunch={launch}
           renderMenu={(card) => (
-            <UgcMenu row={{ ...card, content_type: card?.content_type || 'feed' }} onBlock={blockUser} />
+            <UgcMenu row={{ ...card, content_type: card?.content_type || 'feed' }} onBlock={blockUser} onUnblock={unblockUser} blocked={blocked} />
           )}
         />
       ) : null}
@@ -780,10 +826,10 @@ export default function FoursomeHub({ onLaunchRound }) {
             <article key={row.id} className="rounded-3xl border border-line bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <h2 className="font-semibold">{row.courseName}</h2>
-                <UgcMenu row={{ ...row, content_type: 'feed' }} onBlock={blockUser} />
+                <UgcMenu row={{ ...row, content_type: 'feed' }} onBlock={blockUser} onUnblock={unblockUser} blocked={blocked} />
               </div>
               <CourseAddressLine course={{ ...row, name: row.courseName }} className="mt-1" />
-              <UgcSubjects row={row} onBlock={blockUser} blocked={blocked} />
+              <UgcSubjects row={row} onBlock={blockUser} onUnblock={unblockUser} blocked={blocked} />
               <p className="text-sm tabular-nums text-muted">{divisionLabel(row.division)} · {row.seat_code}</p>
               <button type="button" onClick={() => launch(row)} className="mt-3 min-h-[44px] w-full rounded-full bg-turn text-sm font-semibold text-[var(--on-accent)]">Launch into Round</button>
             </article>
@@ -791,7 +837,7 @@ export default function FoursomeHub({ onLaunchRound }) {
         </div>
       ) : null}
       {panel === 'activity' ? (
-        <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} blocked={blocked} onBlock={blockUser} />
+        <ActivityList userHandicap={userHandicap} matchHandicap={Boolean(bounds) && matchHandicap} division={division} blocked={blocked} onBlock={blockUser} onUnblock={unblockUser} />
       ) : null}
       <ScheduleRoundSheet
         open={scheduleOpen}
@@ -803,7 +849,7 @@ export default function FoursomeHub({ onLaunchRound }) {
   );
 }
 
-function ActivityList({ userHandicap, matchHandicap, division, blocked, onBlock }) {
+function ActivityList({ userHandicap, matchHandicap, division, blocked, onBlock, onUnblock }) {
   const [rows, setRows] = useState([]);
   useEffect(() => {
     let cancelled = false;
@@ -848,9 +894,9 @@ function ActivityList({ userHandicap, matchHandicap, division, blocked, onBlock 
         <article key={row.id} className="rounded-3xl border border-line bg-card p-4 text-sm">
           <div className="flex items-start justify-between gap-2">
             <p className="font-semibold">{row.courseName}</p>
-            <UgcMenu row={{ ...row, content_type: row.content_type || 'feed' }} onBlock={onBlock} />
+            <UgcMenu row={{ ...row, content_type: row.content_type || 'feed' }} onBlock={onBlock} onUnblock={onUnblock} blocked={blocked} />
           </div>
-          <UgcSubjects row={row} onBlock={onBlock} blocked={blocked} />
+          <UgcSubjects row={row} onBlock={onBlock} onUnblock={onUnblock} blocked={blocked} />
           <p className="tabular-nums text-muted">{divisionLabel(row.division)}</p>
         </article>
       ))}

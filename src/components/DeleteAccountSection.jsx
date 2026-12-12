@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { wipePhotoVault } from '../utils/localPhotoVault';
 import { handleExternalLinkClick } from '../utils/openExternalUrl';
+import { isNativePlatform } from '../utils/platform';
 
 const SOLIS_NOIR_URL = 'https://solisnoir.com';
 const LEGAL_LINKS = [
@@ -251,20 +252,26 @@ export default function DeleteAccountSection() {
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               This permanently deletes your profile, rounds, scorecards, handicap history, wardrobe items and photos, and account login. In-app deletion is immediate. It also wipes the on-device vault and cache on this device and signs you out. This cannot be undone.
             </p>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Any active Solis Noir or Stripe web subscription must be canceled separately at{' '}
-              <a
-                href={SOLIS_NOIR_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(event) => handleExternalLinkClick(event, SOLIS_NOIR_URL)}
-                className="font-semibold underline"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                solisnoir.com
-              </a>
-              . Deleting this account does not cancel that subscription.
-            </p>
+            {isNativePlatform() ? (
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Tour Pro status is linked to your Solis Noir account. Deleting this account does not cancel that membership.
+              </p>
+            ) : (
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Any active Solis Noir or Stripe web subscription must be canceled separately at{' '}
+                <a
+                  href={SOLIS_NOIR_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => handleExternalLinkClick(event, SOLIS_NOIR_URL)}
+                  className="font-semibold underline"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  solisnoir.com
+                </a>
+                . Deleting this account does not cancel that subscription.
+              </p>
+            )}
             <label className="block text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
               Type DELETE
               <input

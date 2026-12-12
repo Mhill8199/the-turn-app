@@ -1,5 +1,6 @@
 import React from 'react';
 import { handleExternalLinkClick } from '../utils/openExternalUrl';
+import { isNativePlatform } from '../utils/platform';
 
 const PRIVACY_URL = 'https://solisnoir.com/privacy-policy';
 const DELETE_ACCOUNT_URL = 'https://solisnoir.com/delete-account';
@@ -80,13 +81,19 @@ export default function DeleteAccount() {
             </ul>
           </section>
 
-          <p>
-            Any active Solis Noir or Stripe web subscription must be canceled separately at{' '}
-            <ExternalLink href={SOLIS_NOIR_URL} style={{ color: 'var(--text-primary)' }}>
-              solisnoir.com
-            </ExternalLink>
-            . Deleting the account does not cancel that subscription.
-          </p>
+          {isNativePlatform() ? (
+            <p>
+              Tour Pro status is linked to your Solis Noir account. Deleting the account does not cancel that membership.
+            </p>
+          ) : (
+            <p>
+              Any active Solis Noir or Stripe web subscription must be canceled separately at{' '}
+              <ExternalLink href={SOLIS_NOIR_URL} style={{ color: 'var(--text-primary)' }}>
+                solisnoir.com
+              </ExternalLink>
+              . Deleting the account does not cancel that subscription.
+            </p>
+          )}
 
           <ExternalLink href={PRIVACY_URL} style={{ color: 'var(--text-primary)' }}>
             Privacy Policy
