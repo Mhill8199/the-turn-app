@@ -1,11 +1,12 @@
 ﻿import { useState } from 'react';
 import { X, Mail, Lock, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { openExternalUrl } from '../utils/openExternalUrl';
+import { handleExternalLinkClick } from '../utils/openExternalUrl';
 
 const TERMS_URL = 'https://solisnoir.com/terms';
 const PRIVACY_URL = 'https://solisnoir.com/privacy-policy';
 const SUPPORT_URL = 'https://solisnoir.com/support';
+const DELETE_ACCOUNT_URL = 'https://solisnoir.com/delete-account';
 
 function LegalLink({ href, children }) {
   return (
@@ -13,11 +14,8 @@ function LegalLink({ href, children }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={(event) => {
-        event.preventDefault();
-        openExternalUrl(href);
-      }}
-      className="font-semibold underline"
+      onClick={(event) => handleExternalLinkClick(event, href)}
+      className="inline-flex min-h-[44px] items-center font-semibold underline"
       style={{ color: 'var(--accent-emerald)' }}
     >
       {children}
@@ -127,9 +125,13 @@ export default function AuthModal({ onClose, required = false }) {
           {isSignUp ? 'Already have an account? Sign In' : 'Need an account? Create Free Profile'}
         </button>
         <p className="text-center text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          <a href="/privacy-policy" className="inline-flex min-h-[44px] items-center underline">Privacy Policy</a>
+          <LegalLink href={PRIVACY_URL}>Privacy Policy</LegalLink>
           <span className="px-2">·</span>
-          <a href="/delete-account" className="inline-flex min-h-[44px] items-center underline">Delete Account</a>
+          <LegalLink href={TERMS_URL}>Terms of Service</LegalLink>
+          <span className="px-2">·</span>
+          <LegalLink href={SUPPORT_URL}>Support</LegalLink>
+          <span className="px-2">·</span>
+          <LegalLink href={DELETE_ACCOUNT_URL}>Delete Account</LegalLink>
           <span className="mt-1 block">Solis Noir LLC</span>
         </p>
       </form>

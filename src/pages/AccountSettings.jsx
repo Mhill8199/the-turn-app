@@ -16,12 +16,13 @@ import { formatCourseAddress } from '../utils/courseGeometryService';
 import { clampTargetHandicap, normalizeCurrentHandicap } from '../utils/userProfile';
 import { supabase } from '../lib/supabase';
 import { isNativePlatform } from '../utils/platform';
-import { openExternalUrl } from '../utils/openExternalUrl';
+import { handleExternalLinkClick, openExternalUrl } from '../utils/openExternalUrl';
 
 const LEGAL_LINKS = [
-  { label: 'Help & Support', url: 'https://solisnoir.com/support' },
   { label: 'Privacy Policy', url: 'https://solisnoir.com/privacy-policy' },
   { label: 'Terms of Service', url: 'https://solisnoir.com/terms' },
+  { label: 'Support', url: 'https://solisnoir.com/support' },
+  { label: 'Delete Account', url: 'https://solisnoir.com/delete-account' },
 ];
 
 const EM = '\u2014';
@@ -592,12 +593,18 @@ export default function AccountSettings({
         <SettingsCardBoundary label="Delete account">
           <DeleteAccountSection />
         </SettingsCardBoundary>
-        <a href="/privacy-policy" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn underline">
-          Privacy Policy
-        </a>
-        <a href="/delete-account" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-turn underline">
-          Delete Account
-        </a>
+        {LEGAL_LINKS.map((link) => (
+          <a
+            key={link.url}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => handleExternalLinkClick(event, link.url)}
+            className="flex min-h-[44px] items-center text-sm font-semibold text-turn underline"
+          >
+            {link.label}
+          </a>
+        ))}
       </section>
     </div>
   );

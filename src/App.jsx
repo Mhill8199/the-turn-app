@@ -28,6 +28,7 @@ import DeleteAccountSection from './components/DeleteAccountSection';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import DeleteAccount from './pages/DeleteAccount';
 import { isNativePlatform } from './utils/platform';
+import { handleExternalLinkClick } from './utils/openExternalUrl';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -664,7 +665,13 @@ const handleStartCheckout = async () => {
             <a href="/hud" className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100">
               <Glasses size={12} /> Glasses /HUD
             </a>
-            <a href="/privacy-policy" className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100">
+            <a
+              href="https://solisnoir.com/privacy-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => handleExternalLinkClick(event, 'https://solisnoir.com/privacy-policy')}
+              className="text-[11px] inline-flex items-center gap-1 opacity-70 hover:opacity-100"
+            >
               <ShieldCheck size={12} /> Solis Noir LLC • {t('privacy')}
             </a>
           </div>

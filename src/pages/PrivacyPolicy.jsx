@@ -1,6 +1,8 @@
 import React from 'react';
+import { handleExternalLinkClick } from '../utils/openExternalUrl';
 
 const sectionTitle = { color: 'var(--text-primary)' };
+const DELETE_ACCOUNT_URL = 'https://solisnoir.com/delete-account';
 
 export default function PrivacyPolicy() {
   return (
@@ -61,12 +63,15 @@ export default function PrivacyPolicy() {
           <section className="space-y-2">
             <h2 className="font-semibold" style={sectionTitle}>Data retention</h2>
             <p>
-              Account name, email, saved yardage and shot records, wardrobe photos, scorecards, stats, and foursome
-              activity stay while the account exists. Deleting the account removes that data. A deletion request
-              sent from the public Delete Account page is completed within 30 days. On-device vault and cache data
-              stay on the device until you wipe them or delete the account on that device. Crash diagnostics are
-              kept only long enough to diagnose crashes, and they are deleted or disassociated within 30 days of a
-              deletion request.
+              Account name, email, saved yardage and shot records, wardrobe photos, scorecards, stats, handicap
+              history, and foursome activity stay while the account exists. Deleting the account in the app removes
+              that data immediately, including your profile, rounds, scorecards, handicap history, wardrobe items
+              and photos, and account login. A web deletion request sent from solisnoir.com/delete-account is
+              completed within 7 business days. On-device vault and cache data stay on the device until you wipe
+              them or delete the account on that device. Crash diagnostics are kept only long enough to diagnose
+              crashes. They are deleted or disassociated immediately when you delete the account in the app, or
+              within 7 business days of a web deletion request. An active Solis Noir or Stripe web subscription
+              must be canceled separately at solisnoir.com. Deleting the account does not cancel that subscription.
             </p>
           </section>
 
@@ -93,9 +98,17 @@ export default function PrivacyPolicy() {
             <p>
               Solis Noir LLC operates The Turn. This app does not publish a contact email, and the previous privacy
               page did not list one, so this policy does not add an address. Send a privacy or deletion request from
-              the public Delete Account page, or delete the account in the app under Account Settings.
+              solisnoir.com/delete-account, or delete the account in the app under Account Settings. In-app
+              deletion is immediate. Web requests are completed within 7 business days.
             </p>
-            <a href="/delete-account" className="inline-flex min-h-[44px] items-center font-semibold underline" style={sectionTitle}>
+            <a
+              href={DELETE_ACCOUNT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => handleExternalLinkClick(event, DELETE_ACCOUNT_URL)}
+              className="inline-flex min-h-[44px] items-center font-semibold underline"
+              style={sectionTitle}
+            >
               Delete Account
             </a>
           </section>

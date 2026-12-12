@@ -2,6 +2,14 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { wipePhotoVault } from '../utils/localPhotoVault';
+import { handleExternalLinkClick } from '../utils/openExternalUrl';
+
+const SOLIS_NOIR_URL = 'https://solisnoir.com';
+const LEGAL_LINKS = [
+  { label: 'Privacy Policy', url: 'https://solisnoir.com/privacy-policy' },
+  { label: 'Terms of Service', url: 'https://solisnoir.com/terms' },
+  { label: 'Support', url: 'https://solisnoir.com/support' },
+];
 
 const KNOWN_APP_DATABASES = [
   'the-turn-photo-vault',
@@ -215,13 +223,20 @@ export default function DeleteAccountSection() {
         Delete My Account & All Data
       </button>
 
-      <a
-        href="/privacy-policy"
-        className="min-h-[44px] inline-flex items-center text-[11px] font-semibold underline"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        Solis Noir LLC • Privacy Policy & Terms
-      </a>
+      <p className="flex flex-wrap items-center gap-x-3 text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+        {LEGAL_LINKS.map((link) => (
+          <a
+            key={link.url}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => handleExternalLinkClick(event, link.url)}
+            className="inline-flex min-h-[44px] items-center underline"
+          >
+            {link.label}
+          </a>
+        ))}
+      </p>
 
       {confirmOpen && (
         <div className="fixed inset-0 z-[80] bg-black/75 flex items-center justify-center p-4">
@@ -234,7 +249,21 @@ export default function DeleteAccountSection() {
               Delete My Account & All Data
             </h4>
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              This calls delete_own_account, wipes on-device vault and cache data, and signs you out. Type DELETE to confirm.
+              This permanently deletes your profile, rounds, scorecards, handicap history, wardrobe items and photos, and account login. In-app deletion is immediate. It also wipes the on-device vault and cache on this device and signs you out. This cannot be undone.
+            </p>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Any active Solis Noir or Stripe web subscription must be canceled separately at{' '}
+              <a
+                href={SOLIS_NOIR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => handleExternalLinkClick(event, SOLIS_NOIR_URL)}
+                className="font-semibold underline"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                solisnoir.com
+              </a>
+              . Deleting this account does not cancel that subscription.
             </p>
             <label className="block text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
               Type DELETE

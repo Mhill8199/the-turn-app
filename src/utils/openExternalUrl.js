@@ -26,3 +26,8 @@ export function openExternalUrl(url) {
   window.open(url, '_blank', 'noopener,noreferrer');
   return true;
 }
+
+/** Opens with openExternalUrl. If that returns false, the anchor's target="_blank" is the fallback. */
+export function handleExternalLinkClick(event, url) {
+  if (openExternalUrl(url)) event.preventDefault();
+}
