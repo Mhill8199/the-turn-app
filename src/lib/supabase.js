@@ -5,6 +5,20 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 const browserStorage = typeof window !== 'undefined' ? window.localStorage : undefined;
 
+/** Read before the client starts, so detectSessionInUrl cannot clear the hash first. */
+export function locationHasPasswordRecovery() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const hash = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+    const query = new URLSearchParams(window.location.search || '');
+    return (hash.get('type') || query.get('type') || '').toLowerCase() === 'recovery';
+  } catch {
+    return false;
+  }
+}
+
+export const passwordRecoveryOnLoad = locationHasPasswordRecovery();
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,

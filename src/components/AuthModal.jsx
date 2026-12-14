@@ -24,18 +24,35 @@ function LegalLink({ href, children }) {
 }
 
 export default function AuthModal({ onClose, required = false }) {
-  const { signInWithEmail, signUpWithEmail } = useAuth();
-  const [isSignUp, setIsSignUp] = useState(false);
+  const { signInWithEmail, signUpWithEmail, requestPasswordReset } = useAuth();
+  const [mode, setMode] = useState('sign-in');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const isSignUp = mode === 'sign-up';
+  const isReset = mode === 'reset';
+  const resetSent = mode === 'reset-sent';
+
+  const backToSignIn = () => {
+    setMode('sign-in');
+    setStatusMsg('');
+    setPassword('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
     setStatusMsg('');
+
+    if (isReset) {
+      const { error } = await requestPasswordReset(email);
+      setSubmitting(false);
+      if (error) setStatusMsg(error.message);
+      else setMode('reset-sent');
+      return;
+    }
 
     const { error } = isSignUp
       ? await signUpWithEmail(email, password, displayName)
@@ -59,13 +76,30 @@ export default function AuthModal({ onClose, required = false }) {
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-bold text-base">{isSignUp ? 'Join The Turn' : 'Sign In to The Turn'}</h3>
+          <h3 className="font-bold text-base">
+            {resetSent || isReset ? 'Reset Password' : isSignUp ? 'Join The Turn' : 'Sign In to The Turn'}
+          </h3>
           {!required && (
             <button type="button" onClick={onClose} className="p-1 opacity-75 hover:opacity-100" aria-label="Close"><X size={18} /></button>
           )}
         </div>
 
-        {isSignUp && (
+        {resetSent ? (
+          <div className="space-y-3">
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              Check your email for a link to reset your password. Open that link on this device, then choose a new password.
+            </p>
+            <button
+              type="button"
+              onClick={backToSignIn}
+              className="w-full text-xs text-center underline opacity-80"
+            >
+              Back to Sign In
+            </button>
+          </div>
+        ) : null}
+
+        {isSignUp && !resetSent && (
           <div className="relative">
             <User size={15} className="absolute left-3 top-3 opacity-60" />
             <input
@@ -80,50 +114,75 @@ export default function AuthModal({ onClose, required = false }) {
           </div>
         )}
 
-        <div className="relative">
-          <Mail size={15} className="absolute left-3 top-3 opacity-60" />
-          <input
-            type="email"
-            required
-            placeholder="Email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl pl-9 pr-3 py-2.5 text-sm border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-        </div>
+        {!resetSent && (
+          <div className="relative">
+            <Mail size={15} className="absolute left-3 top-3 opacity-60" />
+            <input
+              type="email"
+              required
+              placeholder="Email address"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-xl pl-9 pr-3 py-2.5 text-sm border"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            />
+          </div>
+        )}
 
-        <div className="relative">
-          <Lock size={15} className="absolute left-3 top-3 opacity-60" />
-          <input
-            type="password"
-            required
-            placeholder="Password (min 6 chars)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl pl-9 pr-3 py-2.5 text-sm border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          />
-        </div>
+        {!isReset && !resetSent && (
+          <div className="space-y-2">
+            <div className="relative">
+              <Lock size={15} className="absolute left-3 top-3 opacity-60" />
+              <input
+                type="password"
+                required
+                placeholder="Password (min 6 chars)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl pl-9 pr-3 py-2.5 text-sm border"
+                style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+            {!isSignUp && (
+              <button
+                type="button"
+                onClick={() => { setMode('reset'); setStatusMsg(''); }}
+                className="text-xs underline opacity-80"
+              >
+                Forgot Password?
+              </button>
+            )}
+          </div>
+        )}
 
-        {statusMsg && <p className="text-xs text-amber-500">{statusMsg}</p>}
+        {!resetSent && statusMsg && <p className="text-xs text-amber-500">{statusMsg}</p>}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full py-3 rounded-xl font-semibold text-sm text-white"
-          style={{ backgroundColor: 'var(--accent-emerald)' }}
-        >
-          {submitting ? 'Please wait...' : isSignUp ? 'Create Free Clubhouse Account' : 'Sign In'}
-        </button>
+        {!resetSent && (
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 rounded-xl font-semibold text-sm text-white"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
+          >
+            {submitting ? 'Please wait...' : isReset ? 'Send Reset Link' : isSignUp ? 'Create Free Clubhouse Account' : 'Sign In'}
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setIsSignUp(!isSignUp); setStatusMsg(''); }}
-          className="w-full text-xs text-center underline opacity-80"
-        >
-          {isSignUp ? 'Already have an account? Sign In' : 'Need an account? Create Free Profile'}
-        </button>
+        {!resetSent && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isReset) backToSignIn();
+              else {
+                setMode(isSignUp ? 'sign-in' : 'sign-up');
+                setStatusMsg('');
+              }
+            }}
+            className="w-full text-xs text-center underline opacity-80"
+          >
+            {isReset ? 'Back to Sign In' : isSignUp ? 'Already have an account? Sign In' : 'Need an account? Create Free Profile'}
+          </button>
+        )}
         <p className="text-center text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           <LegalLink href={PRIVACY_URL}>Privacy Policy</LegalLink>
           <span className="px-2">·</span>
